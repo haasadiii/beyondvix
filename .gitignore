@@ -1,0 +1,19 @@
+# Private / local-only material: never commit
+.local/
+research_source/
+*.zip
+*.docx
+*.pdf
+*.xlsx
+.env
+.env.*
+BUILD_STATE.md
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
