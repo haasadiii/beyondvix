@@ -336,7 +336,7 @@ async function loadIdent() {
     name: "Truth (known only in synthetic world)", hovertemplate: `G ${f(r.truth.G)}<br>E₁ ${f(r.truth.E1)}, E₀ ${f(r.truth.E0)}<extra>truth</extra>` });
   plot($("#lab-ident"), traces, { title: { text: `Identification: ${p.market}, ${p.period}`, font: { size: 13 } },
     xaxis: { title: "G (ideal information gain)", range: [0, gmax] }, yaxis: { title: "E₁ − E₀ (excess-risk gap)", range: [ymin, ymax] } });
-  $("#lab-ident-note").innerHTML = `${esc(r.truth_note)}${r.truth ? ` In this sample the expected ΔR is ${f(r.truth.expected_delta_R)} and the realised mean is ${f(r.truth.observed_delta_R)}. The gap between them is outcome noise.` : ""}`;
+  $("#lab-ident-note").innerHTML = `${esc(r.truth_note)}${r.truth ? ` In this sample the expected ΔR is ${f(r.truth.expected_delta_R)} and the realised mean is ${f(r.truth.observed_delta_R)}. The expected value is evaluated under the exact law given I₁. The gap to the realised mean is sampling noise in returns. <span class="tag hyp">${esc(r.truth_execution.replace("_", " "))}</span>` : ""}`;
 }
 async function loadReversal() {
   const m = state.meta;
@@ -344,7 +344,7 @@ async function loadReversal() {
   if (!g) return;
   renderGrid(g, document.createElement("div"), $("#lab-reversal"));
   $("#lab-reversal-note").innerHTML = `Primary pair: ${esc(label(m.primary_pair.rich))} − ${esc(label(m.primary_pair.baseline))}. Negative values favour the richer model.
-    These are observed ΔR̂ values, each one line in the identification diagram. Holm-adjusted results are in the Model Comparison grid. A sign change between periods is evidence of weaker realised performance, not proof of a structural break.
+    These are observed ΔR̂ values, each one line in the identification diagram. Holm-adjusted results are in the Model Comparison grid. A sign change between periods is a descriptive change in the point estimate. It is not statistically established, and it is not evidence of a structural break.
     <span class="tag">new execution, 999 draws</span>`;
 }
 

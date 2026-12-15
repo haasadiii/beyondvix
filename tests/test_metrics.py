@@ -100,3 +100,10 @@ def test_prob_no_adjacent_formula_bruteforce():
     combos = list(combinations(range(n), k))
     ok = sum(all(b - a > 1 for a, b in zip(c, c[1:], strict=False)) for c in combos)
     assert m.prob_no_adjacent_hits(n, k) == pytest.approx(ok / len(combos))
+
+
+def test_only_last_observation_hit_warns():
+    h = np.zeros(100, dtype=int)
+    h[-1] = 1
+    r = m.christoffersen_lr(h)
+    assert r.p_ind is None and any("last observation" in w for w in r.warnings)

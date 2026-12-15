@@ -136,7 +136,8 @@ def christoffersen_lr(hit_seq: ArrayLike, alpha: float = DEFAULT_ALPHA) -> Cover
     """Kupiec unconditional coverage plus Christoffersen (1998) independence and conditional coverage.
 
     LR_ind compares a first-order Markov chain with an i.i.d. Bernoulli on the n-1 transitions;
-    LR_cc = LR_uc + LR_ind with 2 degrees of freedom (the textbook decomposition).
+    LR_cc = LR_uc + LR_ind with 2 degrees of freedom. This is the common approximation: LR_uc uses all n
+    observations while LR_ind uses n-1 transitions (Christoffersen's exact version uses n-1 for both).
     Sparse hits make these asymptotic tests fragile; warnings are returned, not hidden.
     """
     h = np.asarray(hit_seq, dtype=int)
@@ -148,6 +149,9 @@ def christoffersen_lr(hit_seq: ArrayLike, alpha: float = DEFAULT_ALPHA) -> Cover
         warnings.append("No VaR hits: the independence test is undefined.")
     if k < 5:
         warnings.append(f"Only {k} hits: asymptotic chi-square approximations are unreliable.")
+    if k > 0 and (n10 + n11) == 0:
+        warnings.append("The only hit(s) fall on the last observation: no transition out of a hit, so the "
+                        "independence test is undefined.")
     if n11 == 0 and k > 0:
         warnings.append("No adjacent hits (n11 = 0): the independence statistic rests on sparse transitions.")
     lr_ind: float | None = None

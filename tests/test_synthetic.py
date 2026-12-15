@@ -38,3 +38,22 @@ def test_reversal_is_present(synth):
     hist = synth.decomposition(sy.PERIOD_HIST, "SYN-A")["expected_delta_R"]
     hold = synth.decomposition(sy.PERIOD_HOLD, "SYN-A")["expected_delta_R"]
     assert hist < 0 < hold
+
+
+def test_decomposition_terms_nonnegative_per_date(synth):
+    for per in (sy.PERIOD_HIST, sy.PERIOD_HOLD):
+        for mk in ("SYN-A", "SYN-B", "SYN-C"):
+            d = synth.decomposition(per, mk)
+            assert d["min_G_t"] >= -1e-12 and d["min_E1_t"] >= -1e-12  # optimality of the I1 oracle
+
+
+def test_mixture_expected_fz0_matches_scalar():
+    import numpy as np
+
+    unit = sy._lognormal_scale_mixture(0.3)
+    scale = np.array([0.7, 1.9])
+    q, e = np.array([-1.2, -3.0]), np.array([-1.8, -4.1])
+    vec = sy.mixture_expected_fz0(scale, unit, q, e, 0.05)
+    for i in range(2):
+        law = sy.ScaleMixture(unit.weights, tuple(scale[i] * np.asarray(unit.sigmas)))
+        assert abs(vec[i] - law.expected_fz0(q[i], e[i], 0.05)) < 1e-12

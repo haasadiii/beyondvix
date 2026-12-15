@@ -181,6 +181,8 @@ def compare(p: Provider, period: str, market: str, model_a: str, model_b: str,
         "caveats": [
             "Bootstrap of fixed realised losses does not re-create parameter estimation.",
             "A single pairwise p-value is unadjusted; see the contrast grid for Holm-adjusted families.",
+            "Holm control is meaningful for a pre-specified pair; interactively chosen pairs or date windows are "
+            "exploratory and not covered by any family-wise correction.",
             "Non-rejection is not evidence of equal predictive ability.",
         ],
     })
@@ -217,7 +219,8 @@ def contrast_grid(p: Provider, model_a: str, model_b: str, block: int = 10, draw
     out: dict[str, Any] = {
         "execution": "new_execution",
         "model_a": model_a, "model_b": model_b, "block": block, "draws": draws, "hac_lags": hac_lags,
-        "family": "Holm across the markets within each period (separate family per period).",
+        "family": ("Holm across the markets within each period (separate family per period; bootstrap and HAC are "
+                   "two parallel families). Valid as a family-wise correction only for a pre-specified pair."),
         "rows": rows,
     }
     archived = archived_primary_contrasts(p) if (model_a, model_b) == tuple(p.primary_pair) else None
@@ -316,8 +319,9 @@ def lab_identification(p: Provider, period: str, market: str, block: int = 10,
     }
     if p.mode == DataMode.SYNTHETIC:
         out["truth"] = p.decomposition(period, market, rich, base)
-        out["truth_note"] = ("Computed exactly from the known synthetic data-generating process (conditional "
-                             "expected scores). This is impossible with empirical data.")
+        out["truth_execution"] = "exact_computation"
+        out["truth_note"] = ("Sample estimate under the known synthetic data-generating process: conditional expected "
+                             "scores given I1, averaged over the realised dates. This is impossible with empirical data.")
     else:
         out["truth"] = None
         out["truth_note"] = ("Not identifiable: an observed mean loss difference pins down only Delta R. Any "

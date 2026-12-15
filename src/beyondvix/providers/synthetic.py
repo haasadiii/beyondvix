@@ -80,7 +80,8 @@ MODELS: tuple[ModelInfo, ...] = (
               "Normal VaR/ES with RiskMetrics EWMA variance (lambda = 0.94). Uses past returns only."),
     ModelInfo(M_SIGNAL, M_SIGNAL, ModelRole.FITTED, "I1",
               "EWMA variance scaled by exp(a + b * signal); a, b estimated by OLS of log(r^2 / EWMA) on the "
-              "signal over the training window and then frozen."),
+              "signal over the training window and then frozen. The log-chi-square mean is corrected, but the "
+              "Jensen term is not, so the model is deliberately misspecified."),
     ModelInfo(M_BLEND, M_BLEND, ModelRole.FITTED, "I1",
               "Equal-weight average of Baseline EWMA and Signal-augmented VaR and ES (preserves ES <= VaR)."),
     ModelInfo(M_HS, M_HS, ModelRole.FITTED, "I0",
@@ -120,6 +121,16 @@ def normal_expected_fz0(sigma: np.ndarray, q: np.ndarray, e: np.ndarray, alpha: 
     return A / (-alpha * e) + q / e + np.log(-e) - 1.0
 
 
+def mixture_expected_fz0(scale: np.ndarray, unit: ScaleMixture, q: np.ndarray, e: np.ndarray,
+                         alpha: float) -> np.ndarray:
+    """Exact E[FZ0] when Y = scale_t * W with W a zero-mean normal scale mixture (vectorised over t)."""
+    w = np.asarray(unit.weights)[None, :]
+    sig = scale[:, None] * np.asarray(unit.sigmas)[None, :]
+    qq = q[:, None]
+    A = np.sum(w * (qq * norm.cdf(qq / sig) + sig * norm.pdf(qq / sig)), axis=1)
+    return A / (-alpha * e) + q / e + np.log(-e) - 1.0
+
+
 @dataclass
 class SyntheticWorld:
     panel: pd.DataFrame
@@ -152,6 +163,7 @@ def _simulate_market(
     q_or0, e_or0 = np.sqrt(h) * q0u, np.sqrt(h) * e0u
     q_or1 = np.empty(n)
     e_or1 = np.empty(n)
+    scale1 = np.empty(n)  # Y | I1 = scale1 * W1, W1 ~ unit1 mixture for that segment's psi
     for psi_val in np.unique(psi):
         mask = psi == psi_val
         v_post = 1.0 / (1.0 / tau2 + 1.0 / psi_val ** 2)
@@ -160,6 +172,7 @@ def _simulate_market(
         mu_post = v_post * ((-tau2 / 2) / tau2 + x[mask] / psi_val ** 2)
         scale = np.sqrt(h[mask]) * np.exp(mu_post / 2)
         q_or1[mask], e_or1[mask] = scale * q1u, scale * e1u
+        scale1[mask] = scale
 
     # --- Fitted models (measurable w.r.t. their information sets) ---------------------------
     ewma = np.empty(n)
@@ -203,7 +216,8 @@ def _simulate_market(
             "return_pct": r[eval_idx], "q_pct": q[eval_idx], "es_pct": e[eval_idx],
         }))
     truth = pd.DataFrame({"period": period, "market": spec.id, "date": dates[eval_idx],
-                          "sigma_true": sigma_true[eval_idx]})
+                          "sigma_true": sigma_true[eval_idx], "scale_i1": scale1[eval_idx],
+                          "psi": psi[eval_idx], "tau": spec.tau})
     return pd.concat(rows, ignore_index=True), truth, (a_hat, b_hat)
 
 
@@ -246,11 +260,27 @@ class SyntheticProvider:
 
     def decomposition(self, period: str, market: str, rich: str = M_SIGNAL, base: str = M_BASE,
                       alpha: float = DEFAULT_ALPHA) -> dict[str, float]:
-        """Exact (conditional-expectation) G, E1, E0 for a rich/baseline pair on one synthetic sample."""
+        """G, E1, E0 for a rich/baseline pair on one synthetic sample, under the known DGP.
+
+        Every expected score is evaluated under the exact conditional law given I1 (the posterior
+        scale mixture given past returns and the signal). All forecasts involved are I1-measurable, so
+        by the tower property these per-date terms average to the population quantities G, E1, E0 and
+        Delta R, and the identity holds exactly date by date. G_t and E1_t are non-negative for every
+        date (optimality of the I1 oracle); E0_t is non-negative only in expectation, because E0 is
+        defined under I0. The result is a sample estimate (it averages over the realised predictor
+        states), not a population constant.
+        """
         p = self.panel
         sel = (p.period == period) & (p.market == market)
         t = self.world.truth
-        sig = t[(t.period == period) & (t.market == market)].sort_values("date")["sigma_true"].to_numpy()
+        tr = t[(t.period == period) & (t.market == market)].sort_values("date")
+        scale = tr["scale_i1"].to_numpy()
+        psi_vals = tr["psi"].unique()
+        if len(psi_vals) != 1:
+            raise ValueError("a synthetic period must have one signal-noise regime")
+        tau2 = float(tr["tau"].iloc[0]) ** 2
+        v_post = 1.0 / (1.0 / tau2 + 1.0 / float(psi_vals[0]) ** 2)
+        unit1 = _lognormal_scale_mixture(v_post)
 
         def get(model: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
             g = p[sel & (p.model == model)].sort_values("date")
@@ -260,18 +290,18 @@ class SyntheticProvider:
         q0, e0, _ = get(base)
         qo1, eo1, _ = get(M_OR1)
         qo0, eo0, _ = get(M_OR0)
-        R = lambda q, e: normal_expected_fz0(sig, q, e, alpha)  # noqa: E731
+        R = lambda q, e: mixture_expected_fz0(scale, unit1, q, e, alpha)  # noqa: E731
         r_hat1, r_hat0, r_or1, r_or0 = R(q1, e1), R(q0, e0), R(qo1, eo1), R(qo0, eo0)
-        G = float(np.mean(r_or0 - r_or1))
-        E1 = float(np.mean(r_hat1 - r_or1))
-        E0 = float(np.mean(r_hat0 - r_or0))
+        G_t, E1_t, E0_t = r_or0 - r_or1, r_hat1 - r_or1, r_hat0 - r_or0
         expected_dR = float(np.mean(r_hat1 - r_hat0))
         from ..metrics import fz0
         observed_dR = float(np.mean(fz0(y, q1, e1, alpha) - fz0(y, q0, e0, alpha)))
+        G, E1, E0 = float(G_t.mean()), float(E1_t.mean()), float(E0_t.mean())
         return {
             "G": G, "E1": E1, "E0": E0,
             "expected_delta_R": expected_dR,
             "observed_delta_R": observed_dR,
             "identity_residual": expected_dR - (-G + E1 - E0),
+            "min_G_t": float(G_t.min()), "min_E1_t": float(E1_t.min()),
             "n": int(len(y)),
         }
