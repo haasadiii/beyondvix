@@ -121,7 +121,7 @@ returns that agree across models.
 
 ## Testing and reproducibility
 
-- `pytest -q` runs 68 synthetic/unit/API tests (CI on Python 3.12 and 3.13). Coverage includes FZ0 and
+- `pytest -q` runs 78 synthetic/unit/API tests (CI on Python 3.11–3.13, plus a wheel-install job). Coverage includes FZ0 and
   pinball definitions, the domain, strict hits, scale invariance, oracle optimality, Kupiec/Christoffersen
   edge cases (zero hits, no adjacent hits), Holm, bootstrap determinism, quadrature checks of the expected
   score and regret identity, duplicate dates, alignment, date filters, no-look-ahead of the EWMA baseline,
