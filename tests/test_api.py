@@ -6,7 +6,7 @@ from beyondvix.api import create_app
 
 @pytest.fixture(scope="module")
 def client(synth):
-    return TestClient(create_app(synth))
+    return TestClient(create_app(synth, allowed_hosts=["testserver"]))
 
 
 def test_meta_and_banner_fields(client):
@@ -84,9 +84,6 @@ def test_identification_synthetic_has_truth(client):
     assert r["identifiable"] and r["truth"]["G"] > 0
 
 
-def test_export_csv_labelled(client):
-    r = client.get("/api/export.csv", params={"period": "SYN-holdout", "market": "SYN-A", "models": ["Baseline EWMA"]})
-    assert r.status_code == 200 and r.text.startswith("# BeyondVIX export | mode=synthetic")
 
 
 def test_manifest_verification_refused_in_synthetic(client):
@@ -114,3 +111,41 @@ def test_unknown_mode_rejected():
 
     with pytest.raises(ValueError):
         load_provider("live")
+
+
+def test_foreign_host_rejected(synth):
+    c = TestClient(create_app(synth))  # default: loopback only
+    assert c.get("/api/meta", headers={"Host": "attacker.example"}).status_code == 400
+    assert c.get("/api/meta", headers={"Host": "127.0.0.1:8000"}).status_code == 200
+
+
+@pytest.mark.parametrize("params,msg", [
+    ({"start": "2104-13-45"}, "valid calendar date"),
+    ({"start": "2102-06-01", "end": "2102-01-01"}, "after end"),
+    ({"models": ["Baseline EWMA", "Baseline EWMA"]}, "duplicate"),
+])
+def test_stricter_validation(client, params, msg):
+    r = client.get("/api/scores", params={"period": "SYN-historical", "market": "SYN-A", **params})
+    assert r.status_code == 422 and msg in r.json()["detail"]
+
+
+def test_block_longer_than_sample_is_422(client):
+    p = {"period": "SYN-holdout", "market": "SYN-A", "model_a": "Signal-augmented", "model_b": "Baseline EWMA",
+         "start": "2110-09-01", "end": "2110-09-30", "block": 60, "draws": 199}
+    r = client.get("/api/compare", params=p)
+    assert r.status_code == 422
+
+
+def test_draws_capped(client):
+    p = {"period": "SYN-holdout", "market": "SYN-A", "model_a": "Signal-augmented", "model_b": "Baseline EWMA",
+         "draws": 9999}
+    assert client.get("/api/compare", params=p).status_code == 422
+
+
+def test_lab_sigma_order_validated(client):
+    assert client.post("/api/lab/example", json={"sigma_low": 3, "sigma_high": 1}).status_code == 422
+
+
+def test_export_has_mode_column_and_headers(client):
+    r = client.get("/api/export.csv", params={"period": "SYN-holdout", "market": "SYN-A", "models": ["Baseline EWMA"]})
+    assert r.text.startswith("data_mode,date,return_pct") and r.headers["X-BeyondVIX-Mode"] == "synthetic"

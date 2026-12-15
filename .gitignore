@@ -17,3 +17,19 @@ __pycache__/
 .ruff_cache/
 build/
 dist/
+# Research material that could be extracted next to the repo: never commit
+Archives/
+Group8_*/
+Results/
+MANIFEST.csv
+*.csv
+*.parquet
+*.log
+*.7z
+*.tar
+*.tar.gz
+*.rar
+# Local tooling / coverage
+.claude/
+.coverage
+htmlcov/

@@ -10,22 +10,26 @@ import io
 import os
 import platform
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from importlib import metadata
 from pathlib import Path
 from typing import Annotated, Any
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from . import __version__, analysis, theory
 from .data import DataMode, PanelValidationError
+from .metrics import ForecastDomainError
 
 STATIC = Path(__file__).parent / "static"
 DATE = r"^\d{4}-\d{2}-\d{2}$"
+MAX_DRAWS = 3999  # bounds memory: draws x n int64 index matrix per bootstrap
+LOOPBACK_HOSTS = ["127.0.0.1", "localhost"]
 
 
 class LabParams(BaseModel):
@@ -37,6 +41,21 @@ class LabParams(BaseModel):
     k_q0: float = Field(1.0, gt=0.2, le=3)
     k_s0: float = Field(1.0, gt=0.2, le=3)
     alpha: float = Field(0.05, ge=0.005, le=0.2)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> LabParams:
+        if self.sigma_low > self.sigma_high:
+            raise ValueError("sigma_low must not exceed sigma_high")
+        return self
+
+
+def _valid_date(d: str | None, name: str) -> None:
+    if d is None:
+        return
+    try:
+        date.fromisoformat(d)
+    except ValueError as exc:
+        raise HTTPException(422, f"{name} is not a valid calendar date") from exc
 
 
 def load_provider(mode: str | None = None) -> Any:
@@ -52,19 +71,28 @@ def load_provider(mode: str | None = None) -> Any:
     raise ValueError(f"unknown mode {mode!r} (expected 'synthetic' or 'research')")
 
 
-def create_app(provider: Any | None = None) -> FastAPI:
+def create_app(provider: Any | None = None, allowed_hosts: list[str] | None = None) -> FastAPI:
     prov = provider if provider is not None else load_provider()
     app = FastAPI(
         title="BeyondVIX API",
         version=__version__,
         description="Model Risk Intelligence Lab — research/educational software, not a production risk engine.",
     )
+    # Reject foreign Host headers (DNS-rebinding protection for a local-only server).
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts or LOOPBACK_HOSTS)
     model_ids = {m.id for m in prov.models}
     period_ids = {p.id for p in prov.periods}
     market_ids = {m.id for m in prov.markets}
     started = datetime.now(UTC).isoformat(timespec="seconds")
 
-    def check(period: str | None = None, market: str | None = None, models: list[str] | None = None) -> None:
+    def check(period: str | None = None, market: str | None = None, models: list[str] | None = None,
+              start: str | None = None, end: str | None = None) -> None:
+        _valid_date(start, "start")
+        _valid_date(end, "end")
+        if start and end and start > end:
+            raise HTTPException(422, "start date is after end date")
+        if models and len(set(models)) != len(models):
+            raise HTTPException(422, "duplicate model identifiers")
         if period is not None and period not in period_ids:
             raise HTTPException(422, f"unknown period {period!r}")
         if market is not None and market not in market_ids:
@@ -77,8 +105,12 @@ def create_app(provider: Any | None = None) -> FastAPI:
     async def _pve(_: Any, exc: PanelValidationError) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": str(exc)})
 
-    @app.exception_handler(ValueError)
-    async def _ve(_: Any, exc: ValueError) -> JSONResponse:
+    @app.exception_handler(ForecastDomainError)
+    async def _fde(_: Any, exc: ForecastDomainError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+    @app.exception_handler(analysis.AnalysisInputError)
+    async def _aie(_: Any, exc: analysis.AnalysisInputError) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": str(exc)})
 
     @app.get("/api/meta")
@@ -91,7 +123,7 @@ def create_app(provider: Any | None = None) -> FastAPI:
         start: Annotated[str | None, Query(pattern=DATE)] = None,
         end: Annotated[str | None, Query(pattern=DATE)] = None,
     ) -> dict[str, Any]:
-        check(period, market, models)
+        check(period, market, models, start, end)
         return analysis.series(prov, period, market, models, start, end)
 
     @app.get("/api/scores")
@@ -100,7 +132,7 @@ def create_app(provider: Any | None = None) -> FastAPI:
         start: Annotated[str | None, Query(pattern=DATE)] = None,
         end: Annotated[str | None, Query(pattern=DATE)] = None,
     ) -> dict[str, Any]:
-        check(period, market, models)
+        check(period, market, models, start, end)
         return analysis.scores(prov, period, market, models, start, end)
 
     @app.get("/api/compare")
@@ -109,17 +141,17 @@ def create_app(provider: Any | None = None) -> FastAPI:
         start: Annotated[str | None, Query(pattern=DATE)] = None,
         end: Annotated[str | None, Query(pattern=DATE)] = None,
         block: Annotated[int, Query(ge=1, le=60)] = 10,
-        draws: Annotated[int, Query(ge=199, le=9999)] = 3999,
+        draws: Annotated[int, Query(ge=199, le=MAX_DRAWS)] = 3999,
         hac_lags: Annotated[int, Query(ge=0, le=60)] = 10,
     ) -> dict[str, Any]:
-        check(period, market, [model_a, model_b])
+        check(period, market, [model_a, model_b], start, end)
         return analysis.compare(prov, period, market, model_a, model_b, start, end, block, draws, hac_lags)
 
     @app.get("/api/contrasts")
     def get_contrasts(
         model_a: str, model_b: str,
         block: Annotated[int, Query(ge=1, le=60)] = 10,
-        draws: Annotated[int, Query(ge=199, le=9999)] = 3999,
+        draws: Annotated[int, Query(ge=199, le=MAX_DRAWS)] = 3999,
     ) -> dict[str, Any]:
         check(models=[model_a, model_b])
         return analysis.contrast_grid(prov, model_a, model_b, block, draws)
@@ -131,12 +163,15 @@ def create_app(provider: Any | None = None) -> FastAPI:
         end: Annotated[str | None, Query(pattern=DATE)] = None,
         window: Annotated[int, Query(ge=20, le=500)] = 60,
     ) -> dict[str, Any]:
-        check(period, market, [model])
+        check(period, market, [model], start, end)
         return analysis.backtest(prov, period, market, model, start, end, window)
 
     @app.post("/api/lab/example")
     def post_lab_example(params: LabParams) -> dict[str, Any]:
-        return analysis.lab_example(theory.TwoStateExample(**params.model_dump()))
+        try:
+            return analysis.lab_example(theory.TwoStateExample(**params.model_dump()))
+        except ValueError as exc:  # documented domain errors of the hypothetical example
+            raise HTTPException(422, str(exc)) from exc
 
     @app.get("/api/lab/identification")
     def get_lab_identification(period: str, market: str) -> dict[str, Any]:
@@ -149,17 +184,18 @@ def create_app(provider: Any | None = None) -> FastAPI:
         start: Annotated[str | None, Query(pattern=DATE)] = None,
         end: Annotated[str | None, Query(pattern=DATE)] = None,
     ) -> StreamingResponse:
-        check(period, market, models)
+        check(period, market, models, start, end)
         df = analysis.export_frame(prov, period, market, models, start, end)
+        df.insert(0, "data_mode", prov.mode.value)
         buf = io.StringIO()
-        buf.write(f"# BeyondVIX export | mode={prov.mode.value} | source={prov.provenance.source}\n")
-        buf.write(f"# generated={datetime.now(UTC).isoformat(timespec='seconds')} | units=log-return pct points\n")
-        if prov.mode == DataMode.RESEARCH:
-            buf.write("# LOCAL RESEARCH DATA: do not redistribute without rights clearance\n")
         df.to_csv(buf, index=False, float_format="%.10g")
         name = f"beyondvix_{prov.mode.value}_{market}_{period}.csv".replace(" ", "_")
         return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
-                                 headers={"Content-Disposition": f'attachment; filename="{name}"'})
+                                 headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                          "X-BeyondVIX-Mode": prov.mode.value,
+                                          "X-BeyondVIX-Units": "log-return percentage points",
+                                          "X-BeyondVIX-Redistribution": "synthetic" if prov.mode == DataMode.SYNTHETIC
+                                          else "local research data: do not redistribute"})
 
     @app.get("/api/evidence")
     def get_evidence() -> dict[str, Any]:

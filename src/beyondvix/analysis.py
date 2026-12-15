@@ -19,7 +19,20 @@ import numpy as np
 import pandas as pd
 
 from . import inference, metrics, theory
-from .data import AlignedSample, DataMode, MarketInfo, ModelInfo, PeriodInfo, Provenance, align
+from .data import (
+    AlignedSample,
+    DataMode,
+    MarketInfo,
+    ModelInfo,
+    PanelValidationError,
+    PeriodInfo,
+    Provenance,
+    align,
+)
+
+
+class AnalysisInputError(ValueError):
+    """Invalid analysis request (reported to API clients as 422)."""
 
 
 class Provider(Protocol):
@@ -140,11 +153,15 @@ def compare(p: Provider, period: str, market: str, model_a: str, model_b: str,
             draws: int = 3999, hac_lags: int = 10, seed: int = 20261215) -> dict[str, Any]:
     """Paired comparison d_t = S(a) - S(b); negative mean favours model A."""
     if model_a == model_b:
-        raise ValueError("choose two different models")
+        raise AnalysisInputError("choose two different models")
     s = _aligned(p, period, market, [model_a, model_b], start, end)
     sa = metrics.fz0(s.returns, s.q[model_a], s.e[model_a])
     sb = metrics.fz0(s.returns, s.q[model_b], s.e[model_b])
     d = sa - sb
+    if len(d) < 3:
+        raise AnalysisInputError("need at least 3 common dates for a paired comparison")
+    if block > len(d):
+        raise AnalysisInputError(f"block length {block} exceeds the sample size {len(d)}")
     pa = metrics.pinball(s.returns, s.q[model_a])
     pb = metrics.pinball(s.returns, s.q[model_b])
     hac = inference.hac_mean_test(d, hac_lags)
@@ -180,7 +197,7 @@ def contrast_grid(p: Provider, model_a: str, model_b: str, block: int = 10, draw
             try:
                 c = compare(p, per.id, mk, model_a, model_b, block=block, draws=draws,
                             hac_lags=hac_lags, seed=seed)
-            except ValueError as exc:
+            except (AnalysisInputError, PanelValidationError) as exc:
                 fam.append({"period": per.id, "market": mk, "error": str(exc)})
                 continue
             fam.append({

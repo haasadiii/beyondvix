@@ -23,6 +23,7 @@ async function api(path, params = {}, opts = {}) {
   return r.json();
 }
 // Only the latest request per key may render (prevents stale responses overwriting newer ones).
+function invalidate(key) { state.seq[key] = (state.seq[key] || 0) + 1; }
 async function guarded(key, fn) {
   const id = (state.seq[key] = (state.seq[key] || 0) + 1);
   try { const res = await fn(); return id === state.seq[key] ? res : null; }
@@ -49,8 +50,10 @@ function layout(extra = {}) {
     ...Object.fromEntries(Object.entries(extra).filter(([k]) => !["xaxis", "yaxis"].includes(k))),
   };
 }
+const PLOTS = new Map();  // element -> {traces, lay}: lets the theme toggle restyle without refetching
 function plot(el, traces, lay) {
   if (!window.Plotly) { el.textContent = "Charting library failed to load."; return; }
+  PLOTS.set(el, { traces, lay });
   Plotly.react(el, traces, layout(lay), { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["lasso2d", "select2d"] });
 }
 function fillSelect(sel, items, value) {
@@ -72,7 +75,11 @@ function periodNote(pid) {
 
 // ---------------------------------------------------------------- tabs & theme
 function showTab(name) {
-  document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  document.querySelectorAll(".tabs button").forEach((b) => {
+    const on = b.dataset.tab === name;
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
+  });
   document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.id !== `tab-${name}`));
   history.replaceState(null, "", `#${name}`);
   if (!state.loaded[name]) { state.loaded[name] = true; LOADERS[name]?.(); }
@@ -81,18 +88,21 @@ function showTab(name) {
 document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 document.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.goto)));
 document.querySelector(".tabs").addEventListener("keydown", (e) => {
-  if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+  e.preventDefault();
   const tabs = [...document.querySelectorAll(".tabs button")];
   const i = tabs.indexOf(document.activeElement);
-  const n = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+  const n = e.key === "Home" ? tabs[0] : e.key === "End" ? tabs[tabs.length - 1]
+    : tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
   n.focus(); n.click();
 });
 $("#theme").addEventListener("click", () => {
   document.documentElement.classList.toggle("light");
   localStorage.setItem("bvx-theme", document.documentElement.classList.contains("light") ? "light" : "dark");
-  Object.keys(state.loaded).forEach((k) => state.loaded[k] && REFRESH[k]?.());
+  $("#theme").setAttribute("aria-pressed", String(document.documentElement.classList.contains("light")));
+  for (const [el, { traces, lay }] of PLOTS) plot(el, traces, typeof lay === "function" ? lay() : lay);
 });
-if (localStorage.getItem("bvx-theme") === "light") document.documentElement.classList.add("light");
+if (localStorage.getItem("bvx-theme") === "light") { document.documentElement.classList.add("light"); $("#theme").setAttribute("aria-pressed", "true"); }
 
 // ---------------------------------------------------------------- overview
 function renderOverview() {
@@ -149,7 +159,7 @@ function dashParams() {
 }
 async function loadDashboard() {
   const p = dashParams();
-  if (p.start && p.end && p.start > p.end) { toast("Start date is after end date."); return; }
+  if (p.start && p.end && p.start > p.end) { invalidate("dash"); toast("Start date is after end date."); return; }
   $("#d-period-note").innerHTML = periodNote(p.period);
   $("#d-chart").classList.add("loading");
   const res = await guarded("dash", () => Promise.all([
@@ -182,7 +192,7 @@ async function loadDashboard() {
     <td class="num">${pf(r.kupiec_p)}</td><td class="num">${pf(r.christoffersen_cc_p)}</td><td class="num">${f(r.min_es, 2)}</td></tr>`).join("");
   $("#d-table").innerHTML = `<table><thead><tr><th>Model</th><th>Rank</th><th>Mean FZ0 ↓</th><th>Mean pinball ↓</th>
     <th>Hits / n</th><th>Hit rate (5% target)</th><th>Kupiec p</th><th>Christoffersen CC p</th><th>Min ES %</th></tr></thead><tbody>${rows}</tbody></table>
-    <p class="muted small">${esc(sc.note)} Sample: ${sc.start} to ${sc.end}, ${sc.n_common_dates} common dates. <span class="tag">${sc.execution}</span>
+    <p class="muted small">${esc(sc.note)} Sample: ${esc(sc.start)} to ${esc(sc.end)}, ${sc.n_common_dates} common dates. <span class="tag">${esc(sc.execution)}</span>
     Coverage p-values are unadjusted, single-model diagnostics.</p>`;
 }
 
@@ -205,7 +215,7 @@ function cmpParams() {
 }
 async function loadCompare() {
   const p = { ...cmpParams(), market: $("#c-market").value, period: $("#c-period").value };
-  if (p.model_a === p.model_b) { toast("Choose two different models."); return; }
+  if (p.model_a === p.model_b) { invalidate("cmp"); $("#c-kpis").innerHTML = ""; toast("Choose two different models."); return; }
   $("#c-cum").classList.add("loading");
   const c = await guarded("cmp", () => api("compare", p));
   $("#c-cum").classList.remove("loading");
@@ -217,7 +227,7 @@ async function loadCompare() {
     kpi("Bootstrap p (centred)", pf(b.p_centered), "unadjusted, two-sided") +
     kpi(`HAC p (${c.hac.lags} lags)`, pf(c.hac.p_two_sided), `t = ${f(c.hac.t_stat, 2)}`) +
     kpi("Pinball difference", f(c.mean_diff_pinball, 5), "A − B, VaR only") +
-    kpi("Sample", c.n, `${c.start} → ${c.end}`);
+    kpi("Sample", c.n, `${esc(c.start)} → ${esc(c.end)}`);
   plot($("#c-cum"), [{ x: c.dates, y: c.cumulative_diff, mode: "lines", line: { color: css("--accent"), width: 1.6 }, name: "Cumulative d",
     hovertemplate: "%{x}<br>cumulative %{y:.3f}<extra></extra>" }],
   { title: { text: `Cumulative FZ0(A) − FZ0(B): ${c.market}, ${c.period}. Downward favours A`, font: { size: 13 } }, showlegend: false, yaxis: { title: "score units" } });
@@ -225,7 +235,7 @@ async function loadCompare() {
 }
 async function loadGrid() {
   const p = cmpParams();
-  if (p.model_a === p.model_b) return;
+  if (p.model_a === p.model_b) { invalidate("grid"); $("#c-grid").innerHTML = ""; $("#c-archived").innerHTML = ""; return; }
   $("#c-grid").innerHTML = `<p class="muted">Running ${p.draws}-draw bootstraps for every period × market…</p>`;
   const g = await guarded("grid", () => api("contrasts", p));
   if (!g) return;
@@ -233,7 +243,7 @@ async function loadGrid() {
   const arch = g.archived;
   $("#c-archived").innerHTML = arch ? `<h3>Archived group results for the primary pair <span class="tag arch">archived</span></h3>
     <table><thead><tr><th>Period</th><th>Market</th><th>Mean diff</th><th>95% CI</th><th>p</th><th>Holm (3 markets)</th><th>Source</th></tr></thead><tbody>
-    ${arch.map((r) => `<tr><td>${r.period}</td><td>${r.market}</td><td class="num">${f(r.mean_diff)}</td><td class="num">[${f(r.ci_lower, 3)}, ${f(r.ci_upper, 3)}]</td>
+    ${arch.map((r) => `<tr><td>${esc(r.period)}</td><td>${esc(r.market)}</td><td class="num">${f(r.mean_diff)}</td><td class="num">[${f(r.ci_lower, 3)}, ${f(r.ci_upper, 3)}]</td>
     <td class="num">${pf(r.p)}</td><td class="num">${pf(r.holm)}</td><td>${esc(r.source)}</td></tr>`).join("")}</tbody></table>
     <p class="muted small">Archived values are shown verbatim. Small differences from the new execution come from different bootstrap random draws, not from changed data.</p>` : "";
 }
@@ -304,7 +314,7 @@ async function loadLab() {
   $("#lab-verdict").innerHTML = x.rich_wins
     ? `<span class="verdict-win">Rich method wins in expectation:</span> G = ${f(x.G)} exceeds E₁ − E₀ = ${f(x.E1 - x.E0)}.`
     : `<span class="verdict-lose">Rich method loses in expectation:</span> its extra model risk E₁ − E₀ = ${f(x.E1 - x.E0)} exceeds the information gain G = ${f(x.G)}.`;
-  $("#lab-verdict").innerHTML += ` <span class="tag hyp">${r.execution.replace("_", " ")}</span>`;
+  $("#lab-verdict").innerHTML += ` <span class="tag hyp">${esc(r.execution.replace("_", " "))}</span>`;
 }
 async function loadIdent() {
   const p = { period: $("#lab-period").value, market: $("#lab-market").value };
@@ -412,12 +422,11 @@ async function initDocs() {
 }
 
 const LOADERS = { dashboard: initDashboard, comparison: initComparison, lab: initLab, backtest: initBacktest, docs: initDocs };
-const REFRESH = { dashboard: loadDashboard, comparison: () => { loadCompare(); loadGrid(); }, lab: () => { loadLab(); loadIdent(); loadReversal(); }, backtest: loadBacktest };
 
 (async function main() {
   try { state.meta = await api("meta"); }
   catch (e) { $("#banner").className = "banner research"; $("#banner").textContent = `Could not load data: ${e.message}`; return; }
   renderOverview();
   const start = (location.hash || "#overview").slice(1);
-  showTab(document.querySelector(`[data-tab="${start}"]`) ? start : "overview");
+  showTab(start in LOADERS ? start : "overview");
 })();

@@ -30,7 +30,8 @@ def cmd_serve(a: argparse.Namespace) -> int:
     from .api import create_app
 
     try:
-        app = create_app()
+        hosts = None if a.host in ("127.0.0.1", "localhost") else ["127.0.0.1", "localhost", a.host]
+        app = create_app(allowed_hosts=hosts)
     except Exception as exc:  # surface configuration errors clearly, never fall back
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2

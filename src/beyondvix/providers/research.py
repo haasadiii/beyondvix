@@ -129,7 +129,8 @@ class _Source:
     def exists(self, member: str) -> bool:
         if self._zip is not None:
             return member in self._zip.namelist()
-        return (self.path / member).is_file()
+        target = (self.path / member).resolve()
+        return self.path.resolve() in target.parents and target.is_file()
 
     def inner(self, container: str) -> zipfile.ZipFile:
         if container not in self._inner:

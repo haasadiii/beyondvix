@@ -16,14 +16,14 @@
     <div><strong>BeyondVIX</strong><span class="sub">Model Risk Intelligence Lab</span></div>
   </div>
   <nav class="tabs" role="tablist" aria-label="Sections">
-    <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
-    <button role="tab" data-tab="dashboard">Risk Dashboard</button>
-    <button role="tab" data-tab="comparison">Model Comparison</button>
-    <button role="tab" data-tab="lab">Information–Model Risk Lab</button>
-    <button role="tab" data-tab="backtest">Backtesting</button>
-    <button role="tab" data-tab="docs">Research Documentation</button>
+    <button role="tab" id="tabbtn-overview" aria-controls="tab-overview" data-tab="overview" aria-selected="true">Overview</button>
+    <button role="tab" id="tabbtn-dashboard" aria-controls="tab-dashboard" data-tab="dashboard">Risk Dashboard</button>
+    <button role="tab" id="tabbtn-comparison" aria-controls="tab-comparison" data-tab="comparison">Model Comparison</button>
+    <button role="tab" id="tabbtn-lab" aria-controls="tab-lab" data-tab="lab">Information–Model Risk Lab</button>
+    <button role="tab" id="tabbtn-backtest" aria-controls="tab-backtest" data-tab="backtest">Backtesting</button>
+    <button role="tab" id="tabbtn-docs" aria-controls="tab-docs" data-tab="docs">Research Documentation</button>
   </nav>
-  <button id="theme" class="ghost" aria-label="Toggle light/dark theme">◐</button>
+  <button id="theme" class="ghost" aria-label="Light theme" aria-pressed="false">◐</button>
 </header>
 
 <div id="banner" class="banner" role="status" aria-live="polite">Loading data mode…</div>
@@ -31,7 +31,7 @@
 <main id="main">
 
 <!-- ============================== OVERVIEW ============================== -->
-<section id="tab-overview" class="panel" role="tabpanel">
+<section id="tab-overview" aria-labelledby="tabbtn-overview" class="panel" role="tabpanel">
   <div class="hero">
     <h1>Is richer information worth its model risk?</h1>
     <p class="lede">BeyondVIX evaluates one-day 5% Value-at-Risk and Expected Shortfall forecasts. It makes one idea concrete:
@@ -54,7 +54,7 @@
 </section>
 
 <!-- ============================== DASHBOARD ============================== -->
-<section id="tab-dashboard" class="panel" role="tabpanel" hidden>
+<section id="tab-dashboard" aria-labelledby="tabbtn-dashboard" class="panel" role="tabpanel" hidden>
   <div class="controls">
     <label>Market <select id="d-market"></select></label>
     <label>Period <select id="d-period"></select></label>
@@ -72,7 +72,7 @@
 </section>
 
 <!-- ============================== COMPARISON ============================== -->
-<section id="tab-comparison" class="panel" role="tabpanel" hidden>
+<section id="tab-comparison" aria-labelledby="tabbtn-comparison" class="panel" role="tabpanel" hidden>
   <div class="controls">
     <label>Model A <select id="c-a"></select></label>
     <label>Model B <select id="c-b"></select></label>
@@ -94,7 +94,7 @@
 </section>
 
 <!-- ============================== LAB ============================== -->
-<section id="tab-lab" class="panel" role="tabpanel" hidden>
+<section id="tab-lab" aria-labelledby="tabbtn-lab" class="panel" role="tabpanel" hidden>
   <div class="grid2 lab">
     <div>
       <h2>1 · An exact two-state world <span class="tag hyp">hypothetical</span></h2>
@@ -123,7 +123,7 @@
 </section>
 
 <!-- ============================== BACKTEST ============================== -->
-<section id="tab-backtest" class="panel" role="tabpanel" hidden>
+<section id="tab-backtest" aria-labelledby="tabbtn-backtest" class="panel" role="tabpanel" hidden>
   <div class="controls">
     <label>Model <select id="b-model"></select></label>
     <label>Market <select id="b-market"></select></label>
@@ -140,7 +140,7 @@
 </section>
 
 <!-- ============================== DOCS ============================== -->
-<section id="tab-docs" class="panel docs" role="tabpanel" hidden>
+<section id="tab-docs" aria-labelledby="tabbtn-docs" class="panel docs" role="tabpanel" hidden>
   <div class="grid2">
     <article>
       <h2>Scoring and conventions</h2>
