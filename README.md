@@ -66,7 +66,7 @@ Research mode fails with a clear error if no source is configured. It never fall
 No research data, forecasts or results are included in this repository.
 
 ```sh
-BEYONDVIX_RESEARCH_ZIP=/path/to/archive.zip beyondvix serve --mode research
+BEYONDVIX_RESEARCH_ZIP=/path/to/archive.zip beyondvix serve --mode research   # PowerShell: $env:BEYONDVIX_RESEARCH_ZIP="..."
 beyondvix parity --out .local/parity       # rescoring parity vs archived tables (output stays local)
 ```
 
@@ -100,7 +100,8 @@ stylised analogue of an information advantage that fails to transfer. It is not 
 Every API response and UI panel states what kind of number it shows:
 `rescoring` (scores recomputed from saved forecasts), `new_execution` (inference run by BeyondVIX),
 `archived` (read verbatim from archived research outputs, research mode only) and `exact_computation`
-(closed form under a fully specified hypothetical process).
+(closed form under a fully specified hypothetical process, or conditional expected scores under the known
+synthetic DGP averaged over the realised dates).
 
 ## Architecture
 
@@ -115,7 +116,8 @@ Every API response and UI panel states what kind of number it shows:
             └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-There is one process, no database, no authentication and no live data. The data contract
+There is one process, no database, no authentication and no live data. The server binds to 127.0.0.1 and
+rejects requests with a foreign Host header (protection against DNS rebinding of local research data). The data contract
 (`data.py`) validates every panel: no duplicate keys, finite values, e ≤ q < 0, ISO dates, and aligned
 returns that agree across models.
 
@@ -125,7 +127,8 @@ returns that agree across models.
   pinball definitions, the domain, strict hits, scale invariance, oracle optimality, Kupiec/Christoffersen
   edge cases (zero hits, no adjacent hits), Holm, bootstrap determinism, quadrature checks of the expected
   score and regret identity, duplicate dates, alignment, date filters, no-look-ahead of the EWMA baseline,
-  input validation, research-mode failure without a source, and the export label.
+  input validation (calendar dates, duplicate models, foreign Host headers), research-mode failure without
+  a source, per-date non-negativity of the synthetic G and E₁ terms, and the export's data-mode column.
 - Research parity (`-m research`, local only) compares independent rescoring with archived tables.
   Aggregate scores, coverage p-values and primary mean differences must match within 1e-9 (1e-6 for
   p-values). Bootstrap intervals are compared as Monte Carlo quantities, reported but not asserted.
