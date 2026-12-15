@@ -17,12 +17,14 @@ Status legend: [x] done and verified locally · [ ] open · (owner) needs an own
 ## Quality gates
 - [x] `ruff check src tests` passes.
 - [x] `mypy src` passes.
-- [x] `pytest -q` passes (synthetic; research tests skip).
+- [x] `pytest -q` passes (78 passed; research tests skip).
+- [x] Independent read-only reviews (scientific/numerical; product/security) completed and findings fixed.
 - [x] Research parity (local): aggregate scores, coverage p-values and primary means within tolerance.
 - [x] Browser smoke: all six tabs rendered in headless Chrome, in synthetic and research modes.
 - [ ] CI green on GitHub (requires push).
 - [ ] Docker build: NOT RUN (Docker not installed; no Dockerfile shipped).
-- [ ] Clean-clone install test on a second machine.
+- [x] Clean-clone install + tests (fresh clone, fresh venv, same machine): 78 passed, 3 skipped.
+- [ ] Clean-clone test on a second machine.
 
 ## Commit procedure
 1. `git status --porcelain`, then stage an explicit allowlist only.
