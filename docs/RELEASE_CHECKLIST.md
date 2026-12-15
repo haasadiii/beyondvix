@@ -12,7 +12,7 @@ Status legend: [x] done and verified locally · [ ] open · (owner) needs an own
 - [ ] (owner) Confirm that the research adapter may name archive member paths (`providers/research.py`) and that
       tests may cite the two theoretical illustration values (0.18931, 0.21722). These are exact values of a
       hypothetical example, not data.
-- [ ] (owner) Approve a private GitHub repository and the push.
+- [x] (owner) Private GitHub repository approved and pushed; repository-local noreply commit identity.
 
 ## Quality gates
 - [x] `ruff check src tests` passes.
@@ -21,7 +21,7 @@ Status legend: [x] done and verified locally · [ ] open · (owner) needs an own
 - [x] Independent read-only reviews (scientific/numerical; product/security) completed and findings fixed.
 - [x] Research parity (local): aggregate scores, coverage p-values and primary means within tolerance.
 - [x] Browser smoke: all six tabs rendered in headless Chrome, in synthetic and research modes.
-- [ ] CI green on GitHub (requires push).
+- [x] CI green on GitHub: run 49671919730 on f273866 (tests 3.11/3.12/3.13 + wheel job).
 - [ ] Docker build: NOT RUN (Docker not installed; no Dockerfile shipped).
 - [x] Clean-clone install + tests (fresh clone, fresh venv, same machine): 78 passed, 3 skipped.
 - [ ] Clean-clone test on a second machine.
