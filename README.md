@@ -151,8 +151,8 @@ of Luxembourg). This application is a **subsequent independent software developm
 owner: the scoring, inference, theory and synthetic-world code were written independently from published
 formulas. The group's data, code, results and manuscript are not included.
 
-**Rights status: pending.** No licence is granted at this time. Third-party and group materials are not
-covered by this repository.
+**Licence.** The original software code in this repository is released under the [MIT License](LICENSE).
+The licence excludes third-party materials, market data and research archives; see [`NOTICE.md`](NOTICE.md).
 
 Suggested CV line (truthful as of this version): *Built BeyondVIX, a Python/FastAPI tail-risk model
 validation lab (FZ0/pinball scoring, HAC and block-bootstrap inference, Kupiec/Christoffersen backtests)

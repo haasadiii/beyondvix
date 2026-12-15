@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,6 +8,8 @@ version = "0.1.0"
 description = "Model Risk Intelligence Lab: tail-risk forecast evaluation, information-vs-model-risk analysis and backtesting (research/educational software)."
 readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE.md"]
 dependencies = [
   "numpy>=1.26",
   "pandas>=2.1",

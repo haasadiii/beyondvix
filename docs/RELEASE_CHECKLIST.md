@@ -8,7 +8,8 @@ Status legend: [x] done and verified locally · [ ] open · (owner) needs an own
       are tracked (`.gitignore` excludes `.local/`, `*.zip`, `*.pdf`, `*.docx`, `*.xlsx`, `.env*`).
 - [x] Pre-commit scan of staged files: sizes, extensions and keyword grep (see the commit procedure below). This is
       not a guarantee of perfect secret detection.
-- [ ] (owner) Rights clearance: licence choice; whether to keep the group study name and credit wording.
+- [x] (owner) Licence: MIT for original software code only (`LICENSE`); exclusions in `NOTICE.md`.
+- [ ] (owner) Credit wording for the underlying study in README.
 - [ ] (owner) Confirm that the research adapter may name archive member paths (`providers/research.py`) and that
       tests may cite the two theoretical illustration values (0.18931, 0.21722). These are exact values of a
       hypothetical example, not data.
