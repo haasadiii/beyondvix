@@ -20,21 +20,25 @@ the truth lies on that line.
 > Research and educational software. Not a validated production, trading or regulatory risk engine,
 > and not investment advice.
 
-![Information–Model Risk Lab](docs/screenshots/lab.png)
+![Information–model risk lab](docs/screenshots/lab.png)
 
 ## Features
 
 | Feature | What it does | Status |
 |---|---|---|
-| **Risk Dashboard** | VaR/ES against realised returns, breach markers, date-range filter, aligned-sample score table (FZ0, pinball, hits, Kupiec, Christoffersen), CSV export | Working |
-| **Model Comparison** | Paired FZ0 differences A − B; Bartlett HAC t-test; circular block bootstrap (CI and centred p); contrast grid across period × market with Holm per period; score robustness across the FZ family G₂(e) = (−e)^−p; one-sided directional and fixed-weight combination diagnostics; archived results side by side in research mode | Working |
-| **Information–Model Risk Lab** | Exact two-state world with live sliders (G, E₁, E₀, ΔR waterfall); identification diagram; historical-vs-holdout contrasts | Working |
+| **Risk dashboard** | VaR/ES against realised returns, breach markers, date-range filter, aligned-sample score table (FZ0, pinball, hits, Kupiec, Christoffersen), CSV export | Working |
+| **Model comparison** | Paired FZ0 differences A − B; Bartlett HAC t-test; circular block bootstrap (CI and centred p); contrast grid across period × market with Holm per period; score robustness across the FZ family G₂(e) = (−e)^−p; one-sided directional and fixed-weight combination diagnostics; archived results side by side in research mode | Working |
+| **Information–model risk lab** | Exact two-state world with live sliders (G, E₁, E₀, ΔR waterfall); identification diagram; historical-vs-holdout contrasts | Working |
 | **Backtesting** | Kupiec UC, Christoffersen independence/CC, exact binomial coverage with Clopper–Pearson interval, DQ/DES conditional calibration (Patton–Ziegel–Chen), rolling hit rate, breach severity vs ES, sparse-hit and short-sample warnings | Working |
-| **Research Documentation** | Methods, execution labels, model cards, provenance, run metadata download, archive manifest verification (research mode) | Working |
-| **Research Evidence** (research mode) | Explorer over a local evidence catalog: every research component with its method, original sources, coverage status, scientific flags (exploratory, post-holdout, failed inference, superseded), archived output previews and reproduction verdicts from local re-execution runs | Working |
+| **Methods** | Methods, execution labels, model cards, provenance, run metadata download, archive manifest verification (research mode) | Working |
+| **Research evidence** (research mode) | Explorer over a local evidence catalog: every research component with its method, original sources, coverage status, scientific flags (exploratory, post-holdout, failed inference, superseded), archived output previews and reproduction verdicts from local re-execution runs | Working |
 | Prospective forecast ledger | Append-only, timestamped forecast log | Deferred |
 
 Screenshots in `docs/screenshots/` are real headless-Chrome renders of the synthetic demo.
+
+Every page opens with the same three-part summary: what is tested, what the evidence shows (generated from the
+numbers on screen, with unadjusted and Holm-adjusted results kept apart) and what the result does not establish.
+Detailed diagnostics sit behind expandable sections.
 
 ## Quickstart (synthetic demo, no private data, no API key)
 
@@ -75,7 +79,7 @@ BEYONDVIX_RESEARCH_ZIP=/path/to/archive.zip beyondvix serve --mode research   # 
 beyondvix parity --out .local/parity       # rescoring parity vs archived tables (output stays local)
 ```
 
-The **Research Evidence** tab additionally reads two local inputs that live outside this repository:
+The **Research evidence** tab additionally reads two local inputs that live outside this repository:
 `BEYONDVIX_EVIDENCE_CATALOG` (a JSON catalog of research components and their archived outputs) and
 `BEYONDVIX_RESEARCH_RUNS` (a directory of re-execution runs, each with a `run.json` comparing newly executed
 original research code against the archive). Reproduction verdicts are derived from `run.json` at request time:
@@ -115,7 +119,7 @@ engine**, deliberately kept outside this repository, re-executes the original sc
 the read-only archive (sequentially, memory-checked, resumable). It pins the original environments: Python 3.13
 with the archive's pinned numpy/pandas/scipy/statsmodels, and R with the original packages (esback 0.3.1, esreg
 0.6.3, esencmp, esregression at the pinned commits). It compares every output table with the archived original
-output. The Research Evidence tab reads the resulting catalog and run records. Status at release:
+output. The Research evidence tab reads the resulting catalog and run records. Status at release:
 
 | | Count | Meaning |
 |---|---:|---|

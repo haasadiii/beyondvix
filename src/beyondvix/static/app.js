@@ -1,7 +1,6 @@
 // BeyondVIX front end: vanilla ES module, no build step. All numbers come from the local API.
 const $ = (s) => document.querySelector(s);
 const state = { meta: null, loaded: {}, seq: {} };
-const COLORS = ["#4fa3ff", "#e5833a", "#3fb98f", "#a78bfa", "#f06a6a", "#e3b341", "#5ec8d8", "#c678dd"];
 
 // ---------------------------------------------------------------- utilities
 function qs(params) {
@@ -30,48 +29,87 @@ async function guarded(key, fn) {
   catch (e) { if (id === state.seq[key]) toast(e.message); return null; }
 }
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(t._h); t._h = setTimeout(() => (t.hidden = true), 6000); }
-const f = (x, d = 4) => (x === null || x === undefined || Number.isNaN(x) ? "—" : Number(x).toFixed(d));
+const f = (x, d = 4) => (x === null || x === undefined || Number.isNaN(x) ? "—" : Number(x).toFixed(d).replace(/^-/, "−"));
 const pf = (x) => (x === null || x === undefined ? "—" : x < 0.001 ? "<0.001" : Number(x).toFixed(3));
+const pTxt = (x) => (x === null || x === undefined ? "n/a" : x < 0.001 ? "p < 0.001" : `p = ${Number(x).toFixed(3)}`);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const debounce = (fn, ms = 250) => { let h; return (...a) => { clearTimeout(h); h = setTimeout(() => fn(...a), ms); }; };
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const modelInfo = (id) => state.meta.models.find((m) => m.id === id);
 const periodInfo = (id) => state.meta.periods.find((p) => p.id === id);
 const label = (id) => modelInfo(id)?.label ?? id;
+const N = (x) => `<span class="num">${x}</span>`;
+const SIG = 0.05;
+const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const listJoin = (xs) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+// Categorical colour follows the entity (its position in the model list), never the selection order.
+const seriesColor = (i) => css(`--s${(i % 8) + 1}`);
+const modelColor = (id) => seriesColor(Math.max(0, state.meta.models.findIndex((m) => m.id === id)));
+const periodColor = (id) => seriesColor(Math.max(0, state.meta.periods.findIndex((p) => p.id === id)));
+function rgba(hex, a) {
+  const h = hex.replace("#", ""), n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
 
+// ---------------------------------------------------------------- charts
+function axis(base, extra = {}) {
+  const out = { ...base, ...extra };
+  const t = extra.title;
+  out.title = { ...(base.title || {}), ...(typeof t === "string" ? { text: t } : t || {}) };
+  return out;
+}
 function layout(extra = {}) {
+  const small = window.innerWidth < 640;
+  const ax = {
+    gridcolor: css("--rule"), linecolor: css("--rule-strong"), zerolinecolor: css("--muted"), zerolinewidth: 1,
+    tickfont: { size: small ? 11 : 12, color: css("--muted") }, automargin: true,
+    title: { font: { size: 12, color: css("--muted") }, standoff: 8 },
+  };
   return {
     paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
-    font: { family: css("--font"), color: css("--text"), size: 12 },
-    margin: { l: 56, r: 18, t: 36, b: 44 },
-    xaxis: { gridcolor: css("--line"), zerolinecolor: css("--line"), ...(extra.xaxis || {}) },
-    yaxis: { gridcolor: css("--line"), zerolinecolor: css("--muted"), ...(extra.yaxis || {}) },
-    legend: { orientation: "h", y: -0.18 }, hoverlabel: { font: { family: css("--mono") } },
-    ...Object.fromEntries(Object.entries(extra).filter(([k]) => !["xaxis", "yaxis"].includes(k))),
+    font: { family: css("--sans"), color: css("--ink-2"), size: 12 },
+    xaxis: axis({ ...ax, showgrid: false, showline: true, ticks: "outside", tickcolor: css("--rule-strong"), ticklen: 4 }, extra.xaxis),
+    yaxis: axis({ ...ax, showline: false, ticks: "" }, extra.yaxis),
+    legend: { orientation: "h", traceorder: "normal", x: 0, xanchor: "left", y: 1.01, yanchor: "bottom", font: { size: 12, color: css("--ink-2") }, bgcolor: "rgba(0,0,0,0)" },
+    hoverlabel: { bgcolor: css("--surface"), bordercolor: css("--rule-strong"), font: { family: css("--sans"), color: css("--ink"), size: 12 } },
+    ...Object.fromEntries(Object.entries(extra).filter(([k]) => !["xaxis", "yaxis", "margin"].includes(k))),
+    margin: { l: 52, r: 12, t: 34, b: 40, ...(extra.margin || {}) },
   };
 }
-const PLOTS = new Map();  // element -> {traces, lay}: lets the theme toggle restyle without refetching
-function plot(el, traces, lay) {
-  if (!window.Plotly) { el.textContent = "Charting library failed to load."; return; }
-  PLOTS.set(el, { traces, lay });
-  Plotly.react(el, traces, layout(lay), { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["lasso2d", "select2d"] });
+const PLOTS = new Map();  // element -> {build}: lets the theme toggle restyle without refetching
+function plot(el, build) {
+  if (!window.Plotly) { el.textContent = "The charting library did not load."; return; }
+  PLOTS.set(el, build);
+  const { traces, lay } = build();
+  // size from the CSS box: Plotly otherwise falls back to a fixed 450 px height
+  Plotly.react(el, traces, layout({ height: el.clientHeight || undefined, ...lay }), { responsive: true, displaylogo: false, displayModeBar: "hover",
+    modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] });
 }
+// Re-fit charts whose CSS height changed (breakpoints); widths are handled by Plotly's responsive mode.
+window.addEventListener("resize", debounce(() => {
+  for (const [el, build] of PLOTS) {
+    if (el.clientHeight && el._fullLayout && Math.abs(el._fullLayout.height - el.clientHeight) > 2) plot(el, build);
+  }
+}, 200));
 function fillSelect(sel, items, value) {
   sel.innerHTML = items.map((i) => `<option value="${esc(i.id)}">${esc(i.label)}</option>`).join("");
   if (value !== undefined) sel.value = value;
 }
-function kpi(k, v, s = "", cls = "") { return `<div class="kpi ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`; }
+function stat(k, v, s = "", cls = "") { return `<div class="stat ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`; }
 function roleTag(id) {
   const r = modelInfo(id)?.role;
   if (r === "post_holdout_benchmark") return ' <span class="tag post">post-holdout</span>';
   if (r === "oracle") return ' <span class="tag hyp">oracle</span>';
   return "";
 }
+const execTag = (e) => `<span class="tag${e === "archived" ? " arch" : e === "exact_computation" ? " hyp" : ""}">${esc(String(e).replace(/_/g, " "))}</span>`;
 function periodNote(pid) {
   const p = periodInfo(pid);
-  const status = { historical: "Historical evaluation", retrospective_holdout: "Retrospective holdout: not prospective", synthetic: "Synthetic: not empirical evidence" }[p.status];
+  const status = { historical: "Historical evaluation", retrospective_holdout: "Retrospective holdout, not prospective",
+    synthetic: "Synthetic data, not empirical evidence" }[p.status] ?? p.status;
   return `<b>${esc(status)}.</b> ${esc(p.note)}`;
 }
+const pCell = (p) => `<td class="num p-cell${p !== null && p !== undefined && p < SIG ? " sig" : ""}">${pf(p)}</td>`;
 
 // ---------------------------------------------------------------- tabs & theme
 function showTab(name) {
@@ -83,10 +121,11 @@ function showTab(name) {
   document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.id !== `tab-${name}`));
   history.replaceState(null, "", `#${name}`);
   if (!state.loaded[name]) { state.loaded[name] = true; LOADERS[name]?.(); }
+  window.scrollTo({ top: 0 });
   window.dispatchEvent(new Event("resize"));
 }
 document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
-document.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.goto)));
+document.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); showTab(b.dataset.goto); }));
 document.querySelector(".tabs").addEventListener("keydown", (e) => {
   if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
   e.preventDefault();
@@ -96,29 +135,83 @@ document.querySelector(".tabs").addEventListener("keydown", (e) => {
     : tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
   n.focus(); n.click();
 });
+// In-page links on the Methods page scroll without replacing the tab in the URL.
+document.querySelectorAll(".doc-toc a").forEach((a) => a.addEventListener("click", (e) => {
+  e.preventDefault(); document.querySelector(a.getAttribute("href"))?.scrollIntoView({ behavior: "smooth", block: "start" });
+}));
+function syncThemeButton() {
+  const dark = document.documentElement.classList.contains("dark");
+  $("#theme").textContent = dark ? "Light theme" : "Dark theme";
+  $("#theme").setAttribute("aria-pressed", String(dark));
+}
 $("#theme").addEventListener("click", () => {
-  document.documentElement.classList.toggle("light");
-  localStorage.setItem("bvx-theme", document.documentElement.classList.contains("light") ? "light" : "dark");
-  $("#theme").setAttribute("aria-pressed", String(document.documentElement.classList.contains("light")));
-  for (const [el, { traces, lay }] of PLOTS) plot(el, traces, typeof lay === "function" ? lay() : lay);
+  const dark = document.documentElement.classList.toggle("dark");
+  localStorage.setItem("bvx-theme", dark ? "dark" : "light");
+  syncThemeButton();
+  for (const [el, build] of PLOTS) plot(el, build);
 });
-if (localStorage.getItem("bvx-theme") === "light") { document.documentElement.classList.add("light"); $("#theme").setAttribute("aria-pressed", "true"); }
+syncThemeButton();
 
 // ---------------------------------------------------------------- overview
 function renderOverview() {
   const m = state.meta, pv = m.provenance;
-  const b = $("#banner");
+  const b = $("#banner"), chip = $("#mode-chip");
   b.className = `banner ${m.mode}`;
   b.innerHTML = m.mode === "synthetic"
-    ? `<b>Synthetic demo mode</b> · simulated ground-truth world, not empirical evidence · source: ${esc(pv.source)} · fictional calendar (years 2101+), last simulated date ${esc(pv.last_observed_date)}`
-    : `<b>Local research mode</b> · archived forecasts replayed and rescored, no refit · ${esc(pv.source)} · last observed date ${esc(pv.last_observed_date)} · do not redistribute`;
-  const stats = [
-    ["Data mode", m.mode], ["Records", pv.record_count.toLocaleString()], ["Markets", m.markets.map((x) => x.id).join(" · ")],
-    ["Models", m.models.length], ["Periods", m.periods.map((p) => `${p.id} (${p.n_dates})`).join(" · ")],
-    ["Primary pair", `${m.primary_pair.rich} − ${m.primary_pair.baseline}`], ["Tail probability", `α = ${m.alpha}`],
-    ["G, E identifiable?", m.decomposition_identifiable ? "yes (known DGP)" : "no (empirical)"],
+    ? `<span><b>Synthetic demonstration.</b> Simulated data from a known data-generating process; not evidence about real markets.
+       Fictional calendar from 2101; last simulated date ${esc(pv.last_observed_date)}. <span class="src">Source: ${esc(pv.source)}.</span></span>`
+    : `<span><b>Local research mode.</b> Archived forecasts replayed and rescored, without refitting. Last observed date ${esc(pv.last_observed_date)}.
+       Do not redistribute. <span class="src">Source: ${esc(pv.source)}.</span></span>`;
+  chip.hidden = false;
+  chip.className = `mode-chip ${m.mode}`;
+  chip.textContent = m.mode === "synthetic" ? "Synthetic data" : "Local research data";
+  const nOracle = m.models.filter((x) => x.role === "oracle").length;
+  const facts = [
+    ["Data mode", m.mode === "synthetic" ? "Synthetic demonstration" : "Local research archive"],
+    ["Records", pv.record_count.toLocaleString("en-GB")],
+    ["Markets", m.markets.map((x) => x.id).join(", ")],
+    ["Models", `${m.models.length}${nOracle ? ` (including ${nOracle} oracles)` : ""}`],
+    ["Periods", m.periods.map((p) => `${p.id}, ${p.n_dates.toLocaleString("en-GB")} days`).join("; ")],
+    ["Primary pair", `${label(m.primary_pair.rich)} − ${label(m.primary_pair.baseline)}`],
+    ["Tail probability", `α = ${m.alpha}`],
+    ["G and E identifiable", m.decomposition_identifiable ? "Yes: the data-generating process is known" : "No: empirical data identify ΔR only"],
   ];
-  $("#status-grid").innerHTML = stats.map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join("");
+  $("#ov-tested").innerHTML = `Whether the primary rich model, ${esc(label(m.primary_pair.rich))}, achieves a lower expected FZ0 loss than the baseline,
+    ${esc(label(m.primary_pair.baseline))}, market by market and period by period. FZ0 scores VaR and ES jointly; lower is better.`;
+  $("#status-grid").innerHTML = facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
+  loadOverviewFinding();
+}
+// Plain-language summary of the primary contrasts, per period, Holm-adjusted within each period.
+function contrastSummary(g, rich, base) {
+  const rows = g.rows.filter((r) => !r.error);
+  const periods = [...new Set(rows.map((r) => r.period))];
+  const parts = periods.map((per) => {
+    const rr = rows.filter((r) => r.period === per);
+    const neg = rr.filter((r) => r.mean_diff < 0).length;
+    const sigRich = rr.filter((r) => r.holm_boot < SIG && r.mean_diff < 0).length;
+    const sigBase = rr.filter((r) => r.holm_boot < SIG && r.mean_diff > 0).length;
+    const adj = sigRich + sigBase === 0 ? "none of the differences is significant after Holm adjustment"
+      : `after Holm adjustment, ${sigRich ? `${sigRich} significantly favour${sigRich === 1 ? "s" : ""} ${esc(rich)}` : ""}${sigRich && sigBase ? " and " : ""}${sigBase ? `${sigBase} significantly favour${sigBase === 1 ? "s" : ""} ${esc(base)}` : ""}`;
+    return `<b>${esc(per)}</b>: the point estimate favours ${esc(rich)} in ${N(neg)} of ${N(rr.length)} markets; ${adj}.`;
+  });
+  const markets = [...new Set(rows.map((r) => r.market))];
+  let flips = 0;
+  if (periods.length >= 2) {
+    for (const mk of markets) {
+      const signs = new Set(rows.filter((r) => r.market === mk).map((r) => Math.sign(r.mean_diff)));
+      if (signs.size > 1) flips += 1;
+    }
+  }
+  return { parts, flips, markets: markets.length };
+}
+async function loadOverviewFinding() {
+  const m = state.meta, rich = label(m.primary_pair.rich), base = label(m.primary_pair.baseline);
+  const g = await guarded("ovf", () => api("contrasts", { model_a: m.primary_pair.rich, model_b: m.primary_pair.baseline, draws: 999 }));
+  if (!g) { $("#ov-finding").textContent = "The primary contrasts could not be computed."; return; }
+  const s = contrastSummary(g, rich, base);
+  $("#ov-finding").innerHTML = `${s.parts.join(" ")}
+    ${s.flips ? `The sign of the point estimate differs between periods in ${N(s.flips)} of ${N(s.markets)} markets.` : ""}
+    <span class="tag">new execution, 999 draws</span>`;
 }
 
 // ---------------------------------------------------------------- dashboard
@@ -128,7 +221,8 @@ function initDashboard() {
   fillSelect($("#d-period"), m.periods);
   const defaults = [m.primary_pair.baseline, m.primary_pair.rich];
   $("#d-models").insertAdjacentHTML("beforeend", m.models.map((x) =>
-    `<label><input type="checkbox" value="${esc(x.id)}" ${defaults.includes(x.id) ? "checked" : ""}> ${esc(x.label)}</label>`).join(""));
+    `<label><input type="checkbox" value="${esc(x.id)}" ${defaults.includes(x.id) ? "checked" : ""}>
+      <span class="swatch" style="background:${modelColor(x.id)}"></span>${esc(x.label)}</label>`).join(""));
   $("#d-models").addEventListener("change", (e) => {
     const on = [...$("#d-models").querySelectorAll("input:checked")];
     if (on.length > 4) { e.target.checked = false; toast("Select at most four models for the chart."); }
@@ -157,9 +251,25 @@ function dashParams() {
     start: $("#d-start").value, end: $("#d-end").value,
   };
 }
+function dashFinding(sc) {
+  const rows = [...sc.rows].sort((a, b) => a.rank_fz0 - b.rank_fz0);
+  if (!rows.length) return "No scores for this selection.";
+  const best = rows[0], worst = rows[rows.length - 1];
+  const fitted = rows.filter((r) => modelInfo(r.model)?.role !== "oracle");
+  let s = `Over ${N(sc.n_common_dates.toLocaleString("en-GB"))} common dates, ${esc(label(best.model))} has the lowest mean FZ0 (${N(f(best.mean_fz0))})
+    and ${esc(label(worst.model))} the highest (${N(f(worst.mean_fz0))}).`;
+  if (modelInfo(best.model)?.role === "oracle" && fitted.length) {
+    s += ` Oracles exist only because the data-generating process is known; among fitted models the lowest is ${esc(label(fitted[0].model))} (${N(f(fitted[0].mean_fz0))}).`;
+  }
+  const rates = rows.map((r) => 100 * r.hit_rate);
+  const rej = rows.filter((r) => r.kupiec_p !== null && r.kupiec_p < SIG).length;
+  s += ` Breach rates range from ${N(f(Math.min(...rates), 2) + "%")} to ${N(f(Math.max(...rates), 2) + "%")} against the 5% target.
+    The Kupiec test rejects correct unconditional coverage at 5% for ${rej === 0 ? "none" : N(rej)} of the ${N(rows.length)} models (unadjusted).`;
+  return s;
+}
 async function loadDashboard() {
   const p = dashParams();
-  if (p.start && p.end && p.start > p.end) { invalidate("dash"); toast("Start date is after end date."); return; }
+  if (p.start && p.end && p.start > p.end) { invalidate("dash"); toast("The start date is after the end date."); return; }
   $("#d-period-note").innerHTML = periodNote(p.period);
   $("#d-chart").classList.add("loading");
   const res = await guarded("dash", () => Promise.all([
@@ -168,32 +278,37 @@ async function loadDashboard() {
   $("#d-chart").classList.remove("loading");
   if (!res) return;
   const [s, sc] = res;
-  const traces = [{ x: s.dates, y: s.returns, type: "bar", name: "Realised return", marker: { color: css("--ret") }, opacity: 0.55,
-    hovertemplate: "%{x}<br>return %{y:.3f}%<extra></extra>" }];
-  p.models.forEach((mid, i) => {
-    const d = s.models[mid], c = COLORS[i % COLORS.length];
-    traces.push({ x: s.dates, y: d.q, mode: "lines", name: `${label(mid)} VaR`, line: { color: c, width: 1.4 },
-      hovertemplate: `%{x}<br>${esc(label(mid))} VaR %{y:.3f}%<extra></extra>` });
-    traces.push({ x: s.dates, y: d.e, mode: "lines", name: `${label(mid)} ES`, line: { color: c, width: 1, dash: "dot" },
-      hovertemplate: `%{x}<br>${esc(label(mid))} ES %{y:.3f}%<extra></extra>` });
-    const hx = [], hy = [];
-    d.hits.forEach((h, j) => { if (h) { hx.push(s.dates[j]); hy.push(s.returns[j]); } });
-    traces.push({ x: hx, y: hy, mode: "markers", name: `${label(mid)} breaches (${hx.length})`,
-      marker: { color: c, size: 7, symbol: "x-thin", line: { width: 2, color: c } },
-      hovertemplate: `%{x}<br>breach: return %{y:.3f}%<extra>${esc(label(mid))}</extra>` });
+  const mk = state.meta.markets.find((x) => x.id === p.market);
+  $("#d-fig-title").textContent = `${mk ? mk.label : p.market}: one-day 5% VaR and ES forecasts against realised returns`;
+  plot($("#d-chart"), () => {
+    const traces = [{ x: s.dates, y: s.returns, type: "bar", name: "Realised return", marker: { color: css("--ret"), line: { width: 0 } },
+      hovertemplate: "%{x}<br>Return %{y:.3f}%<extra></extra>" }];
+    p.models.forEach((mid) => {
+      const d = s.models[mid], c = modelColor(mid), nm = esc(label(mid));
+      traces.push({ x: s.dates, y: d.q, mode: "lines", name: `${nm} VaR`, legendgroup: mid, line: { color: c, width: 1.5 },
+        hovertemplate: `%{x}<br>${nm} VaR %{y:.3f}%<extra></extra>` });
+      traces.push({ x: s.dates, y: d.e, mode: "lines", name: `${nm} ES`, legendgroup: mid, line: { color: c, width: 1, dash: "dot" },
+        hovertemplate: `%{x}<br>${nm} ES %{y:.3f}%<extra></extra>` });
+      const hx = [], hy = [];
+      d.hits.forEach((h, j) => { if (h) { hx.push(s.dates[j]); hy.push(s.returns[j]); } });
+      traces.push({ x: hx, y: hy, mode: "markers", name: `${nm} breaches (${hx.length})`, legendgroup: mid,
+        marker: { color: c, size: 8, symbol: "x-thin", line: { width: 2, color: c } },
+        hovertemplate: `%{x}<br>Breach: return %{y:.3f}%<extra>${nm}</extra>` });
+    });
+    return { traces, lay: { yaxis: { title: "Daily log return, %" }, bargap: 0, hovermode: "closest", margin: { t: 54 } } };
   });
-  plot($("#d-chart"), traces, { title: { text: `${p.market} · one-day 5% VaR/ES vs realised return`, font: { size: 13 } },
-    yaxis: { title: "log return, %" }, bargap: 0, hovermode: "closest" });
+  $("#d-finding").innerHTML = dashFinding(sc);
   const sel = new Set(p.models);
   const rows = sc.rows.map((r) => `<tr class="${r.rank_fz0 === 1 ? "best" : ""}">
-    <td>${sel.has(r.model) ? "● " : ""}${esc(label(r.model))}${roleTag(r.model)}</td><td class="num">${r.rank_fz0}</td>
+    <td>${sel.has(r.model) ? `<span class="swatch" style="background:${modelColor(r.model)}"></span> ` : ""}${esc(label(r.model))}${roleTag(r.model)}</td><td class="num">${r.rank_fz0}</td>
     <td class="num">${f(r.mean_fz0)}</td><td class="num">${f(r.mean_pinball)}</td>
     <td class="num">${r.hits} / ${r.n}</td><td class="num">${f(100 * r.hit_rate, 2)}%</td>
-    <td class="num">${pf(r.kupiec_p)}</td><td class="num">${pf(r.christoffersen_cc_p)}</td><td class="num">${f(r.min_es, 2)}</td></tr>`).join("");
-  $("#d-table").innerHTML = `<table><thead><tr><th>Model</th><th>Rank</th><th>Mean FZ0 ↓</th><th>Mean pinball ↓</th>
-    <th>Hits / n</th><th>Hit rate (5% target)</th><th>Kupiec p</th><th>Christoffersen CC p</th><th>Min ES %</th></tr></thead><tbody>${rows}</tbody></table>
-    <p class="muted small">${esc(sc.note)} Sample: ${esc(sc.start)} to ${esc(sc.end)}, ${sc.n_common_dates} common dates. <span class="tag">${esc(sc.execution)}</span>
-    Coverage p-values are unadjusted, single-model diagnostics.</p>`;
+    ${pCell(r.kupiec_p)}${pCell(r.christoffersen_cc_p)}<td class="num">${f(r.min_es, 2)}</td></tr>`).join("");
+  $("#d-table").innerHTML = `<h2 class="table-title"><span class="fig-no">Table 1</span> Scores on the common aligned sample ${execTag(sc.execution)}</h2>
+    <table><thead><tr><th>Model</th><th>Rank</th><th>Mean FZ0 ↓</th><th>Mean pinball ↓</th>
+    <th>Breaches / n</th><th>Breach rate (target 5%)</th><th>Kupiec p</th><th>Christoffersen CC p</th><th>Lowest ES, %</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="tablefoot">${esc(sc.note)} Sample: ${esc(sc.start)} to ${esc(sc.end)}, ${sc.n_common_dates.toLocaleString("en-GB")} common dates.
+    Coverage p-values are unadjusted single-model diagnostics; bold marks p &lt; 0.05. A coloured mark shows the models drawn in Figure 1.</p>`;
 }
 
 // ---------------------------------------------------------------- comparison
@@ -213,6 +328,16 @@ function cmpParams() {
   $("#c-block").value = block;
   return { model_a: $("#c-a").value, model_b: $("#c-b").value, block, draws: $("#c-draws").value };
 }
+function cmpFinding(c) {
+  const b = c.bootstrap, A = esc(label(c.model_a)), B = esc(label(c.model_b));
+  const fav = c.mean_diff_fz0 < 0 ? A : B;
+  const bootRej = b.p_centered !== null && b.p_centered < SIG, hacRej = c.hac.p_two_sided !== null && c.hac.p_two_sided < SIG;
+  let s = `The mean FZ0 difference is ${N(f(c.mean_diff_fz0))} (95% bootstrap interval ${N(f(b.ci_lower, 3))} to ${N(f(b.ci_upper, 3))}, n = ${N(c.n.toLocaleString("en-GB"))}); the point estimate favours ${fav}. `;
+  if (bootRej && hacRej) s += `Both the bootstrap (${pTxt(b.p_centered)}) and the HAC test (${pTxt(c.hac.p_two_sided)}) reject equal expected loss at the 5% level, for this single, unadjusted comparison.`;
+  else if (bootRej || hacRej) s += `The two tests disagree at the 5% level (bootstrap ${pTxt(b.p_centered)}, HAC ${pTxt(c.hac.p_two_sided)}), so the evidence is borderline.`;
+  else s += `Neither the bootstrap (${pTxt(b.p_centered)}) nor the HAC test (${pTxt(c.hac.p_two_sided)}) rejects equal expected loss at the 5% level. That is not evidence that the two models are equally good.`;
+  return s;
+}
 async function loadCompare() {
   const p = { ...cmpParams(), market: $("#c-market").value, period: $("#c-period").value };
   if (p.model_a === p.model_b) { invalidate("cmp"); $("#c-kpis").innerHTML = ""; toast("Choose two different models."); return; }
@@ -220,81 +345,90 @@ async function loadCompare() {
   const c = await guarded("cmp", () => api("compare", p));
   $("#c-cum").classList.remove("loading");
   if (!c) return;
-  const b = c.bootstrap, favour = c.mean_diff_fz0 < 0 ? label(c.model_a) : label(c.model_b);
+  const b = c.bootstrap, A = label(c.model_a), B = label(c.model_b);
+  $("#c-tested").innerHTML = `H₀: E[FZ0(A) − FZ0(B)] = 0, with A = ${esc(A)} and B = ${esc(B)}, on ${esc(c.market)} over ${esc(c.period)}. Negative values favour A.`;
+  $("#c-finding").innerHTML = cmpFinding(c);
   $("#c-kpis").innerHTML =
-    kpi("Mean FZ0 difference", f(c.mean_diff_fz0), `A − B · point estimate favours ${esc(favour)}`) +
-    kpi(`${Math.round(100 * 0.95)}% bootstrap CI`, `[${f(b.ci_lower, 3)}, ${f(b.ci_upper, 3)}]`, `block ${b.block}, ${b.draws} draws`) +
-    kpi("Bootstrap p (centred)", pf(b.p_centered), "unadjusted, two-sided") +
-    kpi(`HAC p (${c.hac.lags} lags)`, pf(c.hac.p_two_sided), `t = ${f(c.hac.t_stat, 2)}`) +
-    kpi("Pinball difference", f(c.mean_diff_pinball, 5), "A − B, VaR only") +
-    kpi("Sample", c.n, `${esc(c.start)} → ${esc(c.end)}`);
-  plot($("#c-cum"), [{ x: c.dates, y: c.cumulative_diff, mode: "lines", line: { color: css("--accent"), width: 1.6 }, name: "Cumulative d",
-    hovertemplate: "%{x}<br>cumulative %{y:.3f}<extra></extra>" }],
-  { title: { text: `Cumulative FZ0(A) − FZ0(B): ${c.market}, ${c.period}. Downward favours A`, font: { size: 13 } }, showlegend: false, yaxis: { title: "score units" } });
-  $("#c-alt").innerHTML = `<table><thead><tr><th>shape p</th><th>mean diff A − B</th><th>HAC se</th><th>p (two-sided)</th><th>favours</th></tr></thead><tbody>${
-    c.alternative_scores.map((r) => `<tr><td>${r.shape === 1 ? "1 (FZ0)" : f(r.shape, 1)}</td><td>${f(r.mean_diff, 4)}</td><td>${f(r.hac_se, 4)}</td><td>${pf(r.p_two_sided)}</td><td>${esc(r.mean_diff < 0 ? label(c.model_a) : label(c.model_b))}</td></tr>`).join("")}</tbody></table>`;
+    stat("Mean FZ0 difference, A − B", f(c.mean_diff_fz0), `point estimate favours ${esc(c.mean_diff_fz0 < 0 ? A : B)}`) +
+    stat("95% bootstrap interval", `${f(b.ci_lower, 3)} to ${f(b.ci_upper, 3)}`, `block ${b.block}, ${b.draws.toLocaleString("en-GB")} draws`) +
+    stat("Bootstrap p, centred", pf(b.p_centered), "two-sided, unadjusted") +
+    stat(`HAC p, ${c.hac.lags} lags`, pf(c.hac.p_two_sided), `t = ${f(c.hac.t_stat, 2)}`) +
+    stat("Pinball difference, A − B", f(c.mean_diff_pinball, 5), "VaR only") +
+    stat("Sample", c.n.toLocaleString("en-GB"), `${esc(c.start)} to ${esc(c.end)}`);
+  $("#c-cum-title").textContent = `Cumulative loss difference FZ0(A) − FZ0(B): ${A} against ${B}, ${c.market}, ${c.period}`;
+  plot($("#c-cum"), () => ({
+    traces: [{ x: c.dates, y: c.cumulative_diff, mode: "lines", line: { color: css("--accent"), width: 1.75 }, name: "Cumulative difference",
+      hovertemplate: "%{x}<br>Cumulative %{y:.3f}<extra></extra>" }],
+    lay: { showlegend: false, margin: { t: 16 }, yaxis: { title: "Cumulative score difference", zeroline: true, zerolinecolor: css("--ink-2") } },
+  }));
+  $("#c-alt").innerHTML = `<table><thead><tr><th>Shape p</th><th>Mean difference, A − B</th><th>HAC s.e.</th><th>p, two-sided</th><th>Point estimate favours</th></tr></thead><tbody>${
+    c.alternative_scores.map((r) => `<tr><td>${r.shape === 1 ? "1 (FZ0)" : f(r.shape, 1)}</td><td class="num">${f(r.mean_diff, 4)}</td><td class="num">${f(r.hac_se, 4)}</td>${pCell(r.p_two_sided)}<td>${esc(r.mean_diff < 0 ? A : B)}</td></tr>`).join("")}</tbody></table>
+    <p class="tablefoot">Unadjusted; bold marks p &lt; 0.05.</p>`;
   const rows = [];
   for (const g of c.combination_tests) {
-    rows.push(`<tr><td>${esc(label(g.endpoint))} → ${esc(label(g.towards))}</td><td>directional ψ</td><td>${f(g.directional.mean, 4)}</td><td>${pf(g.directional.p_one_sided)}</td></tr>`);
-    for (const w of g.fixed_weights) rows.push(`<tr><td>${esc(label(g.endpoint))} → ${esc(label(g.towards))}</td><td>blend ${Math.round(100 * w.weight)}%</td><td>${f(w.mean, 4)}</td><td>${pf(w.p_one_sided)}</td></tr>`);
+    rows.push(`<tr><td>${esc(label(g.endpoint))} → ${esc(label(g.towards))}</td><td>Directional ψ</td><td class="num">${f(g.directional.mean, 4)}</td>${pCell(g.directional.p_one_sided)}</tr>`);
+    for (const w of g.fixed_weights) rows.push(`<tr><td>${esc(label(g.endpoint))} → ${esc(label(g.towards))}</td><td>Blend, ${Math.round(100 * w.weight)}% towards rival</td><td class="num">${f(w.mean, 4)}</td>${pCell(w.p_one_sided)}</tr>`);
   }
-  $("#c-comb").innerHTML = `<table><thead><tr><th>endpoint → rival</th><th>test</th><th>mean</th><th>p (one-sided)</th></tr></thead><tbody>${rows.join("")}</tbody></table>
-    <p class="muted small">Small p: moving the endpoint towards the rival lowers FZ0 (unadjusted; not the formal encompassing test).</p>`;
+  $("#c-comb").innerHTML = `<table><thead><tr><th>Endpoint → rival</th><th>Test</th><th>Mean</th><th>p, one-sided</th></tr></thead><tbody>${rows.join("")}</tbody></table>
+    <p class="tablefoot">A small p-value means that moving the endpoint towards the rival lowers its FZ0 loss. Unadjusted; bold marks p &lt; 0.05.</p>`;
   $("#c-caveats").innerHTML = [c.sign_convention, ...c.caveats].map((x) => `<li>${esc(x)}</li>`).join("");
 }
 async function loadGrid() {
   const p = cmpParams();
   if (p.model_a === p.model_b) { invalidate("grid"); $("#c-grid").innerHTML = ""; $("#c-archived").innerHTML = ""; return; }
-  $("#c-grid").innerHTML = `<p class="muted">Running ${p.draws}-draw bootstraps for every period × market…</p>`;
+  $("#c-grid").innerHTML = `<p class="note">Running ${Number(p.draws).toLocaleString("en-GB")}-draw bootstraps for every period and market…</p>`;
   const g = await guarded("grid", () => api("contrasts", p));
   if (!g) return;
   renderGrid(g, $("#c-grid"), $("#c-grid-chart"));
   const arch = g.archived;
-  $("#c-archived").innerHTML = arch ? `<h3>Archived group results for the primary pair <span class="tag arch">archived</span></h3>
-    <table><thead><tr><th>Period</th><th>Market</th><th>Mean diff</th><th>95% CI</th><th>p</th><th>Holm (3 markets)</th><th>Source</th></tr></thead><tbody>
-    ${arch.map((r) => `<tr><td>${esc(r.period)}</td><td>${esc(r.market)}</td><td class="num">${f(r.mean_diff)}</td><td class="num">[${f(r.ci_lower, 3)}, ${f(r.ci_upper, 3)}]</td>
-    <td class="num">${pf(r.p)}</td><td class="num">${pf(r.holm)}</td><td>${esc(r.source)}</td></tr>`).join("")}</tbody></table>
-    <p class="muted small">Archived values are shown verbatim. Small differences from the new execution come from different bootstrap random draws, not from changed data.</p>` : "";
+  $("#c-archived").innerHTML = arch ? `<h2 class="table-title">Archived results of the original study for the primary pair <span class="tag arch">archived</span></h2>
+    <table><thead><tr><th>Period</th><th>Market</th><th>Mean difference</th><th>95% interval</th><th>p</th><th>Holm (3 markets)</th><th class="txt">Source</th></tr></thead><tbody>
+    ${arch.map((r) => `<tr><td>${esc(r.period)}</td><td>${esc(r.market)}</td><td class="num">${f(r.mean_diff)}</td><td class="num">${f(r.ci_lower, 3)} to ${f(r.ci_upper, 3)}</td>
+    <td class="num">${pf(r.p)}</td><td class="num">${pf(r.holm)}</td><td class="txt">${esc(r.source)}</td></tr>`).join("")}</tbody></table>
+    <p class="tablefoot">Archived values are shown verbatim. Small differences from the new execution come from different bootstrap draws, not from changed data.</p>` : "";
 }
 function renderGrid(g, tableEl, chartEl) {
   const rows = g.rows.filter((r) => !r.error);
-  tableEl.innerHTML = `<table><thead><tr><th>Period</th><th>Market</th><th>n</th><th>Mean diff (A − B)</th><th>95% CI</th>
-    <th>p boot</th><th>Holm boot</th><th>p HAC</th><th>Holm HAC</th></tr></thead><tbody>
-    ${rows.map((r) => `<tr><td>${esc(r.period)}</td><td>${esc(r.market)}</td><td class="num">${r.n}</td><td class="num">${f(r.mean_diff)}</td>
-    <td class="num">[${f(r.ci_lower, 3)}, ${f(r.ci_upper, 3)}]</td><td class="num">${pf(r.p_boot)}</td><td class="num">${pf(r.holm_boot)}</td>
-    <td class="num">${pf(r.p_hac)}</td><td class="num">${pf(r.holm_hac)}</td></tr>`).join("")}</tbody></table>
-    <p class="muted small">${esc(g.family)} Block ${g.block}, ${g.draws} draws, HAC ${g.hac_lags} lags.</p>`;
+  tableEl.innerHTML = `<table><thead><tr><th>Period</th><th>Market</th><th>n</th><th>Mean difference, A − B</th><th>95% bootstrap interval</th>
+    <th>Bootstrap p</th><th>Holm, bootstrap</th><th>HAC p</th><th>Holm, HAC</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td>${esc(r.period)}</td><td>${esc(r.market)}</td><td class="num">${r.n.toLocaleString("en-GB")}</td><td class="num">${f(r.mean_diff)}</td>
+    <td class="num">${f(r.ci_lower, 3)} to ${f(r.ci_upper, 3)}</td>${pCell(r.p_boot)}${pCell(r.holm_boot)}${pCell(r.p_hac)}${pCell(r.holm_hac)}</tr>`).join("")}</tbody></table>
+    <p class="tablefoot">${esc(g.family)} Block length ${g.block}, ${Number(g.draws).toLocaleString("en-GB")} draws, HAC with ${g.hac_lags} lags. Bold marks p &lt; 0.05.</p>`;
   const periods = [...new Set(rows.map((r) => r.period))];
-  const traces = periods.map((per, i) => {
-    const rr = rows.filter((r) => r.period === per);
-    return { type: "scatter", mode: "markers", name: per, x: rr.map((r) => r.market), y: rr.map((r) => r.mean_diff),
-      error_y: { type: "data", symmetric: false, array: rr.map((r) => r.ci_upper - r.mean_diff), arrayminus: rr.map((r) => r.mean_diff - r.ci_lower), color: COLORS[i] },
-      marker: { size: 11, color: COLORS[i] }, offsetgroup: per,
-      hovertemplate: "%{x}<br>mean %{y:.4f}<extra>" + esc(per) + "</extra>" };
-  });
-  plot(chartEl, traces, { title: { text: "Mean FZ0 difference with 95% bootstrap CI (A − B)", font: { size: 13 } }, scattermode: "group",
-    yaxis: { title: "score units", zeroline: true, zerolinewidth: 2 }, shapes: [] });
+  plot(chartEl, () => ({
+    traces: periods.map((per) => {
+      const rr = rows.filter((r) => r.period === per), c = periodColor(per);
+      return { type: "scatter", mode: "markers", name: per, x: rr.map((r) => r.market), y: rr.map((r) => r.mean_diff),
+        error_y: { type: "data", symmetric: false, array: rr.map((r) => r.ci_upper - r.mean_diff), arrayminus: rr.map((r) => r.mean_diff - r.ci_lower),
+          color: c, thickness: 1.75, width: 0 },
+        marker: { size: 10, color: c, line: { color: css("--bg"), width: 2 } }, offsetgroup: per,
+        hovertemplate: "%{x}<br>Mean %{y:.4f}<extra>" + esc(per) + "</extra>" };
+    }),
+    lay: { scattermode: "group", scattergap: 0.55, yaxis: { title: "Mean FZ0 difference, A − B", zeroline: true, zerolinecolor: css("--ink-2"), zerolinewidth: 1.25 } },
+  }));
   return rows;
 }
 
 // ---------------------------------------------------------------- lab
 const SLIDERS = [
-  ["sigma_low", "σ low state", 0.2, 5, 0.05, 1], ["sigma_high", "σ high state", 0.2, 8, 0.05, 2],
-  ["p_high", "P(high state)", 0.05, 0.95, 0.01, 0.5], ["k_q1", "Rich model: VaR distortion k_q1", 0.5, 2, 0.01, 1.5],
-  ["k_s1", "Rich model: ES-magnitude distortion k_s1", 0.5, 2, 0.01, 1.5], ["k_q0", "Baseline: VaR distortion k_q0", 0.5, 2, 0.01, 1],
-  ["k_s0", "Baseline: ES-magnitude distortion k_s0", 0.5, 2, 0.01, 1],
+  ["sigma_low", "σ in the low-volatility state", 0.2, 5, 0.05, 1, "The world"], ["sigma_high", "σ in the high-volatility state", 0.2, 8, 0.05, 2],
+  ["p_high", "Probability of the high state", 0.05, 0.95, 0.01, 0.5],
+  ["k_q1", "VaR distortion, k_q1", 0.5, 2, 0.01, 1.5, "Rich forecaster (knows the state, I₁)"],
+  ["k_s1", "ES-magnitude distortion, k_s1", 0.5, 2, 0.01, 1.5],
+  ["k_q0", "VaR distortion, k_q0", 0.5, 2, 0.01, 1, "Baseline forecaster (I₀)"],
+  ["k_s0", "ES-magnitude distortion, k_s0", 0.5, 2, 0.01, 1],
 ];
 const PRESETS = {
   "Oracles (no model risk)": { k_q1: 1, k_s1: 1, k_q0: 1, k_s0: 1 },
-  "Manuscript illustration: rich ×1.5": { sigma_low: 1, sigma_high: 2, p_high: 0.5, k_q1: 1.5, k_s1: 1.5, k_q0: 1, k_s0: 1 },
-  "Mild overfit, still wins": { k_q1: 1.15, k_s1: 1.15, k_q0: 1, k_s0: 1 },
-  "Both imperfect": { k_q1: 1.3, k_s1: 1.25, k_q0: 0.85, k_s0: 0.9 },
+  "Study illustration: rich ×1.5": { sigma_low: 1, sigma_high: 2, p_high: 0.5, k_q1: 1.5, k_s1: 1.5, k_q0: 1, k_s0: 1 },
+  "Mild distortion: rich still wins": { k_q1: 1.15, k_s1: 1.15, k_q0: 1, k_s0: 1 },
+  "Both methods distorted": { k_q1: 1.3, k_s1: 1.25, k_q0: 0.85, k_s0: 0.9 },
 };
 function initLab() {
   const box = $("#lab-sliders");
-  box.innerHTML = SLIDERS.map(([id, lab, mn, mx, st, v]) =>
-    `<label for="s-${id}">${lab}<output id="o-${id}">${v}</output><input type="range" id="s-${id}" min="${mn}" max="${mx}" step="${st}" value="${v}"></label>`).join("") +
-    `<div class="presets">${Object.keys(PRESETS).map((k) => `<button class="ghost" data-preset="${esc(k)}">${esc(k)}</button>`).join("")}</div>`;
+  box.innerHTML = SLIDERS.map(([id, lab, mn, mx, st, v, group]) =>
+    `${group ? `<div class="group">${group}</div>` : ""}<label for="s-${id}">${lab}<output id="o-${id}">${v}</output><input type="range" id="s-${id}" min="${mn}" max="${mx}" step="${st}" value="${v}"></label>`).join("") +
+    `<div class="group">Presets</div><div class="presets">${Object.keys(PRESETS).map((k) => `<button class="btn" data-preset="${esc(k)}">${esc(k)}</button>`).join("")}</div>`;
   const run = debounce(loadLab, 120);
   SLIDERS.forEach(([id]) => $(`#s-${id}`).addEventListener("input", (e) => { $(`#o-${id}`).textContent = e.target.value; run(); }));
   box.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => {
@@ -311,50 +445,65 @@ async function loadLab() {
   const r = await guarded("lab", () => api("lab/example", {}, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
   if (!r) return;
   const x = r.result;
-  $("#lab-kpis").innerHTML = kpi("G · information gain", f(x.G), "ideal advantage of I₁", "g") +
-    kpi("E₁ · rich excess risk", f(x.E1), "fitted vs own oracle", "e1") + kpi("E₀ · baseline excess risk", f(x.E0), "fitted vs own oracle", "e0") +
-    kpi("ΔR = −G + E₁ − E₀", f(x.delta_R), `identity residual ${x.identity_residual.toExponential(1)}`);
-  plot($("#lab-bars"), [{
-    type: "waterfall", orientation: "v", x: ["−G", "+E₁", "−E₀", "ΔR"], y: [-x.G, x.E1, -x.E0, 0], measure: ["relative", "relative", "relative", "total"],
-    connector: { line: { color: css("--line") } }, decreasing: { marker: { color: css("--g") } }, increasing: { marker: { color: css("--e1") } },
-    totals: { marker: { color: x.delta_R < 0 ? css("--g") : css("--bad") } }, text: [-x.G, x.E1, -x.E0, x.delta_R].map((v) => f(v)), textposition: "outside",
-    hovertemplate: "%{x}: %{y:.5f}<extra></extra>",
-  }], { title: { text: "Expected FZ0 accounting (exact): negative ΔR favours the rich method", font: { size: 13 } }, showlegend: false, yaxis: { title: "score units" } });
-  $("#lab-verdict").innerHTML = x.rich_wins
-    ? `<span class="verdict-win">Rich method wins in expectation:</span> G = ${f(x.G)} exceeds E₁ − E₀ = ${f(x.E1 - x.E0)}.`
-    : `<span class="verdict-lose">Rich method loses in expectation:</span> its extra model risk E₁ − E₀ = ${f(x.E1 - x.E0)} exceeds the information gain G = ${f(x.G)}.`;
-  $("#lab-verdict").innerHTML += ` <span class="tag hyp">${esc(r.execution.replace("_", " "))}</span>`;
+  $("#lab-kpis").innerHTML = stat("G, information gain", f(x.G), "ideal advantage of I₁", "g") +
+    stat("E₁, rich excess risk", f(x.E1), "fitted against its own oracle", "e1") +
+    stat("E₀, baseline excess risk", f(x.E0), "fitted against its own oracle", "e0") +
+    stat("ΔR = −G + E₁ − E₀", f(x.delta_R), `identity residual ${x.identity_residual.toExponential(1)}`);
+  plot($("#lab-bars"), () => {
+    const steps = [-x.G, x.E1, -x.E0], bases = [0, -x.G, -x.G + x.E1];
+    const cols = [css("--g"), css("--e1"), css("--e0"), x.delta_R < 0 ? css("--g") : css("--bad")];
+    const xs = ["−G", "+E₁", "−E₀", "ΔR"];
+    const ends = [bases[0] + steps[0], bases[1] + steps[1], bases[2] + steps[2]];
+    return {
+      traces: [{ type: "bar", x: xs, y: [...steps, x.delta_R], base: [...bases, 0], marker: { color: cols, line: { width: 0 } }, width: 0.56,
+        text: [...steps, x.delta_R].map((v) => f(v)), textposition: "outside", cliponaxis: false, textfont: { color: css("--ink"), size: 12 },
+        hovertemplate: "%{x}: %{text}<extra></extra>" }],
+      lay: { showlegend: false, margin: { t: 24 }, yaxis: { title: "Expected score units", zeroline: true, zerolinecolor: css("--ink-2") },
+        shapes: ends.map((y, i) => ({ type: "line", xref: "x", x0: i + 0.28, x1: i + 0.72, y0: y, y1: y, line: { color: css("--muted"), width: 1, dash: "dot" } })) },
+    };
+  });
+  const verdict = x.rich_wins
+    ? `<span class="verdict-win">The rich method wins in expectation.</span> Its information gain G = ${f(x.G)} exceeds the extra model risk E₁ − E₀ = ${f(x.E1 - x.E0)}.`
+    : `<span class="verdict-lose">The rich method loses in expectation.</span> Its extra model risk E₁ − E₀ = ${f(x.E1 - x.E0)} exceeds the information gain G = ${f(x.G)}.`;
+  $("#lab-verdict").innerHTML = `${verdict} ${execTag(r.execution)}`;
+  $("#lab-finding").innerHTML = `With the current settings, G = ${N(f(x.G))} and E₁ − E₀ = ${N(f(x.E1 - x.E0))}, so ΔR = ${N(f(x.delta_R))}. `
+    + (x.rich_wins ? "Better information outweighs the extra model risk, and the rich method wins in expectation."
+      : "The rich method loses in expectation despite its better information: model risk outweighs the information gain.")
+    + " Figure 5 shows that observed data cannot make this split.";
 }
 async function loadIdent() {
   const p = { period: $("#lab-period").value, market: $("#lab-market").value };
   const r = await guarded("ident", () => api("lab/identification", p));
   if (!r) return;
-  const gmax = Math.max(...r.line.G);
-  const yvals = [...r.line_lo.excess_gap, ...r.line_hi.excess_gap];
-  let ymin = Math.min(0, ...yvals), ymax = Math.max(gmax, ...yvals);
-  if (r.truth) { ymin = Math.min(ymin, r.truth.E1 - r.truth.E0); ymax = Math.max(ymax, r.truth.E1 - r.truth.E0); }
-  const pad = 0.1 * (ymax - ymin || 1); ymin -= pad; ymax += pad;
-  const traces = [
-    { x: [0, gmax, gmax, 0], y: [0, gmax, ymin, ymin], fill: "toself", mode: "none", fillcolor: "rgba(63,185,143,0.12)", name: "Rich wins: E₁−E₀ < G", hoverinfo: "skip" },
-    { x: r.line_lo.G, y: r.line_lo.excess_gap, mode: "lines", line: { color: css("--muted"), dash: "dot", width: 1 }, name: "95% CI bounds", hoverinfo: "skip" },
-    { x: r.line_hi.G, y: r.line_hi.excess_gap, mode: "lines", line: { color: css("--muted"), dash: "dot", width: 1 }, showlegend: false, hoverinfo: "skip" },
-    { x: r.line.G, y: r.line.excess_gap, mode: "lines", line: { color: css("--accent"), width: 3 }, name: `Consistent with ΔR̂ = ${f(r.observed_delta_R)}`,
-      hovertemplate: "G %{x:.3f}<br>E₁−E₀ %{y:.3f}<extra>equally consistent</extra>" },
-  ];
-  if (r.truth) traces.push({ x: [r.truth.G], y: [r.truth.E1 - r.truth.E0], mode: "markers", marker: { size: 14, color: css("--e1"), symbol: "star" },
-    name: "Truth (known only in synthetic world)", hovertemplate: `G ${f(r.truth.G)}<br>E₁ ${f(r.truth.E1)}, E₀ ${f(r.truth.E0)}<extra>truth</extra>` });
-  plot($("#lab-ident"), traces, { title: { text: `Identification: ${p.market}, ${p.period}`, font: { size: 13 } },
-    xaxis: { title: "G (ideal information gain)", range: [0, gmax] }, yaxis: { title: "E₁ − E₀ (excess-risk gap)", range: [ymin, ymax] } });
-  $("#lab-ident-note").innerHTML = `${esc(r.truth_note)}${r.truth ? ` In this sample the expected ΔR is ${f(r.truth.expected_delta_R)} and the realised mean is ${f(r.truth.observed_delta_R)}. The expected value is evaluated under the exact law given I₁. The gap to the realised mean is sampling noise in returns. <span class="tag hyp">${esc(r.truth_execution.replace("_", " "))}</span>` : ""}`;
+  $("#lab-ident-title").textContent = `Identification diagram: ${p.market}, ${p.period}`;
+  plot($("#lab-ident"), () => {
+    const gmax = Math.max(...r.line.G);
+    const yvals = [...r.line_lo.excess_gap, ...r.line_hi.excess_gap];
+    let ymin = Math.min(0, ...yvals), ymax = Math.max(gmax, ...yvals);
+    if (r.truth) { ymin = Math.min(ymin, r.truth.E1 - r.truth.E0); ymax = Math.max(ymax, r.truth.E1 - r.truth.E0); }
+    const pad = 0.1 * (ymax - ymin || 1); ymin -= pad; ymax += pad;
+    const traces = [
+      { x: [0, gmax, gmax, 0], y: [0, gmax, ymin, ymin], fill: "toself", mode: "none", fillcolor: rgba(css("--g"), 0.1), name: "Rich method wins: E₁ − E₀ < G", hoverinfo: "skip" },
+      { x: r.line_lo.G, y: r.line_lo.excess_gap, mode: "lines", line: { color: css("--muted"), dash: "dot", width: 1 }, name: "95% interval bounds", hoverinfo: "skip" },
+      { x: r.line_hi.G, y: r.line_hi.excess_gap, mode: "lines", line: { color: css("--muted"), dash: "dot", width: 1 }, showlegend: false, hoverinfo: "skip" },
+      { x: r.line.G, y: r.line.excess_gap, mode: "lines", line: { color: css("--accent"), width: 2.5 }, name: `Consistent with ΔR̂ = ${f(r.observed_delta_R)}`,
+        hovertemplate: "G %{x:.3f}<br>E₁ − E₀ %{y:.3f}<extra>equally consistent</extra>" },
+    ];
+    if (r.truth) traces.push({ x: [r.truth.G], y: [r.truth.E1 - r.truth.E0], mode: "markers", marker: { size: 15, color: css("--e1"), symbol: "star", line: { color: css("--bg"), width: 1.5 } },
+      name: "Truth (known only in the synthetic world)", hovertemplate: `G ${f(r.truth.G)}<br>E₁ ${f(r.truth.E1)}, E₀ ${f(r.truth.E0)}<extra>truth</extra>` });
+    return { traces, lay: { margin: { t: 54 }, xaxis: { title: "G, ideal information gain", range: [0, gmax], showgrid: true }, yaxis: { title: "E₁ − E₀, excess-risk gap", range: [ymin, ymax] } } };
+  });
+  $("#lab-ident-note").innerHTML = `${esc(r.truth_note)}${r.truth ? ` In this sample the expected ΔR is ${f(r.truth.expected_delta_R)} and the realised mean is ${f(r.truth.observed_delta_R)}. The expected value is evaluated under the exact law given I₁; the gap to the realised mean is sampling noise in returns. ${execTag(r.truth_execution)}` : ""}`;
 }
 async function loadReversal() {
   const m = state.meta;
   const g = await guarded("rev", () => api("contrasts", { model_a: m.primary_pair.rich, model_b: m.primary_pair.baseline, draws: 999 }));
   if (!g) return;
   renderGrid(g, document.createElement("div"), $("#lab-reversal"));
-  $("#lab-reversal-note").innerHTML = `Primary pair: ${esc(label(m.primary_pair.rich))} − ${esc(label(m.primary_pair.baseline))}. Negative values favour the richer model.
-    These are observed ΔR̂ values, each one line in the identification diagram. Holm-adjusted results are in the Model Comparison grid. A sign change between periods is a descriptive change in the point estimate. It is not statistically established, and it is not evidence of a structural break.
-    <span class="tag">new execution, 999 draws</span>`;
+  $("#lab-reversal-note").innerHTML = `Primary pair: ${esc(label(m.primary_pair.rich))} − ${esc(label(m.primary_pair.baseline))}; negative values favour the richer model.
+    Each estimate is an observed ΔR̂, that is, one line in Figure 5. Holm-adjusted results are in Table 2 on the Model comparison page.
+    A change of sign between periods is a descriptive change in the point estimate. It is not statistically established, and it is not evidence of a structural break.
+    ${execTag("new execution, 999 draws")}`;
 }
 
 // ---------------------------------------------------------------- backtest
@@ -367,58 +516,84 @@ function initBacktest() {
   $("#b-window").addEventListener("change", debounce(loadBacktest));
   loadBacktest();
 }
+function backtestFinding(r, cal) {
+  const c = r.coverage, ec = r.exact_coverage;
+  const tests = [
+    ["unconditional coverage (Kupiec)", c.p_uc], ["independence (Christoffersen)", c.p_ind], ["conditional coverage (Christoffersen)", c.p_cc],
+    ["the exact binomial test", ec.exact_binomial_p], ["DQ calibration of VaR", cal.DQ?.p_value], ["DES calibration of ES", cal.DES?.p_value],
+  ].filter(([, p]) => p !== null && p !== undefined);
+  const rej = tests.filter(([, p]) => p < SIG), keep = tests.filter(([, p]) => p >= SIG);
+  let s = `${N(c.hits)} breaches against ${N(f(c.expected_hits, 1))} expected (${N(f(100 * c.hit_rate, 2) + "%")} of ${N(c.n.toLocaleString("en-GB"))} days). `;
+  if (!rej.length) s += "No test rejects at the 5% level (unadjusted). ";
+  else s += `At the 5% level (unadjusted), ${listJoin(rej.map(([n, p]) => `${n} is rejected (${pTxt(p)})`))}. `;
+  if (rej.length && keep.length) { const k = listJoin(keep.map(([n]) => n)); s += `${k[0].toUpperCase()}${k.slice(1)} ${keep.length === 1 ? "is" : "are"} not rejected.`; }
+  return s;
+}
 async function loadBacktest() {
   const window_ = Math.max(20, Math.min(500, parseInt($("#b-window").value, 10) || 60));
   $("#b-window").value = window_;
   const p = { model: $("#b-model").value, market: $("#b-market").value, period: $("#b-period").value, window: window_ };
   const r = await guarded("bt", () => api("backtest", p));
   if (!r) return;
-  const c = r.coverage;
-  $("#b-kpis").innerHTML = kpi("Hits / expected", `${c.hits} / ${f(c.expected_hits, 1)}`, `n = ${c.n}, rate ${f(100 * c.hit_rate, 2)}%`) +
-    kpi("Kupiec UC p", pf(c.p_uc), `LR = ${f(c.lr_uc, 2)}`) + kpi("Independence p", pf(c.p_ind), `adjacent hits n11 = ${c.n11}`) +
-    kpi("Christoffersen CC p", pf(c.p_cc), "χ²(2), unadjusted") +
-    kpi("ES severity ratio", f(r.es_severity_ratio_mean, 3), "mean(return / ES) on hits, ≈1 if unbiased") +
-    kpi("P(0 adjacent hits | k, IID)", pf(r.prob_no_adjacent_iid), `observed adjacent pairs: ${c.n11} · illustrative`);
-  const ec = r.exact_coverage, cal = Object.fromEntries((r.conditional_calibration || []).map((x) => [x.test, x]));
-  $("#b-calib").innerHTML =
-    kpi("DQ p (VaR)", cal.DQ ? pf(cal.DQ.p_value) : "n/a", cal.DQ ? `Wald ${f(cal.DQ.statistic, 2)}, χ²(3), HAC ${cal.DQ.lags}` : "sample too short") +
-    kpi("DES p (ES)", cal.DES ? pf(cal.DES.p_value) : "n/a", cal.DES ? `Wald ${f(cal.DES.statistic, 2)}, χ²(3), HAC ${cal.DES.lags}` : "sample too short") +
-    kpi("Exact binomial p", pf(ec.exact_binomial_p), `${ec.breaches} of ${ec.n} (hit: y ≤ q)`) +
-    kpi("Clopper–Pearson 95%", `[${f(100 * ec.ci_lower, 2)}, ${f(100 * ec.ci_upper, 2)}]%`, "breach-rate interval, IID assumption");
-  $("#b-warn").innerHTML = `<div class="period-note">${periodNote(p.period)}</div>` + r.warnings.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("");
-  const hx = r.hit_dates;
-  plot($("#b-hits"), [
-    { x: r.dates, y: r.rolling_hit_rate.map((v) => (v === null ? null : 100 * v)), mode: "lines", name: `Rolling ${r.window}-day hit rate`, line: { color: css("--accent") },
-      hovertemplate: "%{x}<br>%{y:.1f}%<extra></extra>" },
-    { x: hx, y: hx.map(() => 0), mode: "markers", name: "VaR breach", marker: { symbol: "line-ns-open", size: 14, color: css("--bad") }, hovertemplate: "%{x}<extra>breach</extra>" },
-  ], { title: { text: `Breaches and rolling hit rate: ${label(p.model)}`, font: { size: 13 } }, yaxis: { title: "hit rate, %", rangemode: "tozero" },
-    shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: 5, y1: 5, line: { color: css("--g"), dash: "dash" } }] });
+  const c = r.coverage, ec = r.exact_coverage, cal = Object.fromEntries((r.conditional_calibration || []).map((x) => [x.test, x]));
+  $("#b-tested").innerHTML = `Whether the VaR breaches of ${esc(label(p.model))} on ${esc(p.market)} over ${esc(p.period)} occur at the nominal 5% rate and independently over time, and whether its VaR and ES are conditionally calibrated.`;
+  $("#b-finding").innerHTML = backtestFinding(r, cal);
+  const row = (name, h0, statTxt, pv, detail) => `<tr><td>${name}</td><td class="txt">${h0}</td><td class="num">${statTxt}</td>${pCell(pv)}<td class="txt">${detail}</td></tr>`;
+  $("#b-tests").innerHTML = `<table><thead><tr><th>Test</th><th class="txt">Null hypothesis</th><th>Statistic</th><th>p-value</th><th class="txt">Detail</th></tr></thead><tbody>
+    ${row("Kupiec, unconditional coverage", "Breach probability is 5%", `LR ${f(c.lr_uc, 2)}`, c.p_uc, `${c.hits} breaches, ${f(c.expected_hits, 1)} expected; χ²(1)`)}
+    ${row("Christoffersen, independence", "Breaches do not cluster from one day to the next", c.lr_ind !== undefined ? `LR ${f(c.lr_ind, 2)}` : "—", c.p_ind, `adjacent breaches n₁₁ = ${c.n11}; χ²(1)`)}
+    ${row("Christoffersen, conditional coverage", "Correct rate and independence jointly", c.lr_cc !== undefined ? `LR ${f(c.lr_cc, 2)}` : "—", c.p_cc, "χ²(2)")}
+    ${row("Exact binomial", "Breach probability is 5% (exact, independent breaches)", "—", ec.exact_binomial_p, `${ec.breaches} of ${ec.n} (breach: y ≤ q); Clopper–Pearson 95%: ${f(100 * ec.ci_lower, 2)}% to ${f(100 * ec.ci_upper, 2)}%`)}
+    ${cal.DQ ? row("DQ, VaR calibration", "VaR breaches unpredictable from lagged residual and forecast", `Wald ${f(cal.DQ.statistic, 2)}`, cal.DQ.p_value, `χ²(3), HAC ${cal.DQ.lags} lags`) : row("DQ, VaR calibration", "—", "n/a", null, "sample too short")}
+    ${cal.DES ? row("DES, ES calibration", "ES shortfalls unpredictable from lagged residual and forecast", `Wald ${f(cal.DES.statistic, 2)}`, cal.DES.p_value, `χ²(3), HAC ${cal.DES.lags} lags`) : row("DES, ES calibration", "—", "n/a", null, "sample too short")}
+    </tbody></table><p class="tablefoot">All p-values are unadjusted; bold marks p &lt; 0.05. ${execTag(r.execution)}</p>`;
+  $("#b-desc").innerHTML = `<table><tbody>
+    <tr><td>ES severity ratio, mean(return / ES) on breach days</td><td class="num">${f(r.es_severity_ratio_mean, 3)}</td></tr>
+    <tr><td>P(no adjacent breaches | k breaches, IID placement)</td><td class="num">${pf(r.prob_no_adjacent_iid)}</td></tr>
+    <tr><td>Observed adjacent breach pairs</td><td class="num">${c.n11}</td></tr>
+    </tbody></table><p class="tablefoot">A severity ratio near 1 is consistent with ES being unbiased for the tail mean; it is descriptive, not a test. The adjacency probability is illustrative.</p>`;
+  $("#b-warn").innerHTML = `<p class="period-note">${periodNote(p.period)}</p>` + r.warnings.map((w) => `<p class="warn"><b>Caution.</b> ${esc(w)}</p>`).join("");
+  $("#b-hits-title").textContent = `Breaches and ${r.window}-day rolling breach rate: ${label(p.model)}, ${p.market}, ${p.period}`;
+  plot($("#b-hits"), () => ({
+    traces: [
+      { x: r.dates, y: r.rolling_hit_rate.map((v) => (v === null ? null : 100 * v)), mode: "lines", name: `Rolling ${r.window}-day breach rate`,
+        line: { color: modelColor(p.model), width: 1.75 }, hovertemplate: "%{x}<br>%{y:.1f}%<extra></extra>" },
+      { x: r.hit_dates, y: r.hit_dates.map(() => 0), mode: "markers", name: "VaR breach", marker: { symbol: "line-ns-open", size: 12, color: css("--bad"), line: { width: 1.5 } },
+        hovertemplate: "%{x}<extra>breach</extra>" },
+    ],
+    lay: { margin: { t: 54 }, yaxis: { title: "Breach rate, %", rangemode: "tozero" },
+      shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: 5, y1: 5, line: { color: css("--ink-2"), width: 1, dash: "dash" } }],
+      annotations: window.innerWidth < 640 ? [] : [{ xref: "paper", x: 1, y: 5, text: "5% target", showarrow: false, xanchor: "right", yanchor: "bottom", font: { size: 11, color: css("--muted") } }] },
+  }));
   const idx = r.hits.map((h, i) => (h ? i : -1)).filter((i) => i >= 0);
   const xs = idx.map((i) => r.e[i]), ys = idx.map((i) => r.returns[i]);
   const lo = Math.min(...xs, ...ys, -1), hi = Math.max(...xs, ...ys, 0);
-  plot($("#b-sev"), [
-    { x: [lo, hi], y: [lo, hi], mode: "lines", line: { color: css("--muted"), dash: "dash" }, name: "return = ES", hoverinfo: "skip" },
-    { x: xs, y: ys, mode: "markers", name: "Breach days", marker: { color: css("--e1"), size: 8 }, text: idx.map((i) => r.dates[i]),
-      hovertemplate: "%{text}<br>ES %{x:.2f}%<br>return %{y:.2f}%<extra></extra>" },
-  ], { title: { text: "Breach severity: realised return vs ES forecast (below the line = worse than ES)", font: { size: 13 } },
-    xaxis: { title: "ES forecast, %" }, yaxis: { title: "realised return, %" } });
+  plot($("#b-sev"), () => ({
+    traces: [
+      { x: [lo, hi], y: [lo, hi], mode: "lines", line: { color: css("--muted"), dash: "dash", width: 1 }, name: "Return = ES", hoverinfo: "skip" },
+      { x: xs, y: ys, mode: "markers", name: "Breach days", marker: { color: rgba(modelColor(p.model), 0.75), size: 8, line: { color: css("--bg"), width: 1 } },
+        text: idx.map((i) => r.dates[i]), hovertemplate: "%{text}<br>ES %{x:.2f}%<br>Return %{y:.2f}%<extra></extra>" },
+    ],
+    lay: { margin: { t: 34 }, xaxis: { title: "ES forecast, %", showgrid: true }, yaxis: { title: "Realised return, %", scaleanchor: "x", scaleratio: 1 } },
+  }));
   $("#b-notes").innerHTML = r.notes.map((n) => `<li>${esc(n)}</li>`).join("");
 }
 
 // ---------------------------------------------------------------- docs
 async function initDocs() {
-  $("#docs-models").innerHTML = state.meta.models.map((m) => `<div class="modelcard"><b>${esc(m.label)}</b>${roleTag(m.id)}
-    <span class="muted small"> · information set ${esc(m.info_set)} · role ${esc(m.role)}</span><br>${esc(m.description)}</div>`).join("");
+  const roleTxt = { fitted: "fitted model", oracle: "oracle", post_holdout_benchmark: "post-holdout benchmark" };
+  $("#docs-models").innerHTML = state.meta.models.map((m) => `<div class="modelcard"><div class="mc-head"><b>${esc(m.label)}</b>${roleTag(m.id)}
+    <span class="mc-meta">Information set ${esc(m.info_set)} · ${esc(roleTxt[m.role] ?? m.role)}</span></div><p>${esc(m.description)}</p></div>`).join("");
   const ev = await guarded("ev", () => api("evidence"));
   if (!ev) return;
   const rm = ev.run_metadata, pv = ev.provenance;
-  $("#docs-evidence").innerHTML = `<table class="mini">
+  $("#docs-evidence").innerHTML = `<table class="data"><tbody>
     <tr><td>Mode</td><td>${esc(ev.mode)}</td></tr><tr><td>Source</td><td>${esc(pv.source)}</td></tr>
     <tr><td>Description</td><td>${esc(pv.description)}</td></tr><tr><td>Last observed date</td><td>${esc(pv.last_observed_date)}</td></tr>
-    <tr><td>Records</td><td>${pv.record_count.toLocaleString()}</td></tr>
+    <tr><td>Records</td><td>${pv.record_count.toLocaleString("en-GB")}</td></tr>
     <tr><td>Software</td><td>beyondvix ${esc(rm.beyondvix)} · Python ${esc(rm.python)} · numpy ${esc(rm.numpy)} · pandas ${esc(rm.pandas)} · scipy ${esc(rm.scipy)}</td></tr>
-    <tr><td>Server started (UTC)</td><td>${esc(rm.server_started_utc)}</td></tr></table>
-    <button class="ghost" id="docs-meta-dl">Download run metadata (JSON)</button>`;
+    <tr><td>Server started (UTC)</td><td>${esc(rm.server_started_utc)}</td></tr></tbody></table>
+    <button class="btn" id="docs-meta-dl">Download run metadata (JSON)</button>`;
   $("#docs-meta-dl").addEventListener("click", () => {
     const blob = new Blob([JSON.stringify({ ...ev, meta: state.meta }, null, 2)], { type: "application/json" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "beyondvix_run_metadata.json"; a.click();
@@ -429,9 +604,9 @@ async function initDocs() {
       b.disabled = true; $("#docs-verify-out").textContent = "Hashing archive members…";
       const r = await guarded("verify", () => api("evidence/verify-manifest", {}, { method: "POST" }));
       b.disabled = false;
-      if (r) $("#docs-verify-out").innerHTML = `<p><b>${r.matched}/${r.entries}</b> manifest entries match (size and SHA-256).
-        ${r.mismatched.length ? `Mismatched: ${r.mismatched.map(esc).join(", ")}` : ""} ${r.missing.length ? `Missing: ${r.missing.map(esc).join(", ")}` : ""}
-        <span class="muted small">checked ${esc(r.checked_utc)}</span> <span class="tag">new execution</span></p>`;
+      if (r) $("#docs-verify-out").innerHTML = `<p><b>${r.matched} of ${r.entries}</b> manifest entries match in size and SHA-256.
+        ${r.mismatched.length ? `Mismatched: ${r.mismatched.map(esc).join(", ")}.` : ""} ${r.missing.length ? `Missing: ${r.missing.map(esc).join(", ")}.` : ""}
+        <span class="note">Checked ${esc(r.checked_utc)}.</span> ${execTag("new_execution")}</p>`;
     });
   }
 }
@@ -440,46 +615,53 @@ async function initDocs() {
 const VERDICT_TXT = { exact: "reproduced exactly", numerical_drift: "reproduced with numerical drift", incomplete: "incomplete", not_run: "not run" };
 const VERDICT_SHORT = { exact: "exact", numerical_drift: "drift", incomplete: "incomplete", not_run: "not run" };
 function verdictTag(v, short = false) { return `<span class="vtag v-${esc(v)}" title="${esc(VERDICT_TXT[v] || v)}">${esc((short ? VERDICT_SHORT : VERDICT_TXT)[v] || v)}</span>`; }
-function flagTags(fl) { return fl.map((f) => `<span class="tag flag-${esc(f)}">${esc(f.replace(/_/g, " "))}</span>`).join(" "); }
+function flagTags(fl) { return fl.map((x) => `<span class="tag flag-${esc(x)}">${esc(x.replace(/_/g, " "))}</span>`).join(" "); }
 function fmtCell(v) { return typeof v === "number" ? (Number.isInteger(v) ? String(v) : (Math.abs(v) >= 1e4 || (v !== 0 && Math.abs(v) < 1e-3) ? v.toExponential(3) : v.toFixed(5))) : esc(v ?? ""); }
 async function initEvidence() {
   if (state.meta.mode !== "research") {
     const u = $("#ev-unavailable"); u.hidden = false;
-    u.textContent = "The Research Evidence Explorer needs local research mode (archive, evidence catalog and engine runs). The synthetic demo does not contain research results.";
+    u.innerHTML = "<b>Local research mode required.</b> The evidence explorer needs the research archive, the evidence catalog and the engine runs, all held locally. The synthetic demonstration contains no research results. The summary above is the reproduction record reported at release.";
     return;
   }
   const cat = await guarded("evcat", () => api("research/catalog"));
   if (!cat) return;
   state.ev = cat; $("#ev-body").hidden = false;
   const comps = cat.components, cnt = (k, v) => comps.filter((c) => c[k] === v).length;
-  $("#ev-kpis").innerHTML = kpi("Components", comps.length, cat.meta.title || "")
-    + ["integrated", "executable", "archived", "superseded", "excluded"].map((k) => kpi(k, cnt("coverage", k))).join("")
-    + kpi("Re-executed", `${comps.filter((c) => c.reproduction.some((v) => v === "exact" || v === "numerical_drift")).length}`, `components with an engine run · ${comps.filter((c) => c.reproduction.includes("exact")).length} with an exact one`);
-  $("#ev-findings").innerHTML = (cat.meta.findings || []).map((f) => `<article class="finding"><h4>${esc(f.title)}</h4><p>${esc(f.text)}</p>
-    ${(f.caveats || []).map((c) => `<p class="muted small">${esc(c)}</p>`).join("")}
-    <p class="small">${flagTags(f.flags || [])} ${(f.components || []).map((c) => `<button class="linkbtn" data-goto-cid="${esc(c)}">${esc(c)}</button>`).join(" ")}</p></article>`).join("");
+  const reexec = comps.filter((c) => c.reproduction.some((v) => v === "exact" || v === "numerical_drift")).length;
+  const exact = comps.filter((c) => c.reproduction.includes("exact")).length;
+  $("#ev-kpis").innerHTML = stat("Components", comps.length, esc(cat.meta.title || ""))
+    + ["integrated", "executable", "archived", "superseded", "excluded"].map((k) => stat(k[0].toUpperCase() + k.slice(1), cnt("coverage", k))).join("")
+    + stat("Re-executed", reexec, `with an engine run; ${exact} with an exact one`);
+  $("#ev-finding").innerHTML = `The catalog lists ${N(comps.length)} components: ${listJoin(["integrated", "executable", "archived", "superseded", "excluded"].map((k) => `${N(cnt("coverage", k))} ${k}`))}.
+    ${N(reexec)} have a completed engine run, ${N(exact)} of them with at least one exact reproduction. Verdicts are derived from the run records at request time.`;
+  $("#ev-findings").innerHTML = (cat.meta.findings || []).map((x) => `<article class="finding"><h4>${esc(x.title)}</h4><p>${esc(x.text)}</p>
+    ${(x.caveats || []).map((c) => `<p class="note">${esc(c)}</p>`).join("")}
+    <p class="small">${flagTags(x.flags || [])} ${(x.components || []).map((c) => `<button class="linkbtn" data-goto-cid="${esc(c)}">${esc(c)}</button>`).join(" ")}</p></article>`).join("");
   $("#ev-findings").querySelectorAll("[data-goto-cid]").forEach((b) => b.addEventListener("click", () => loadEvComponent(b.dataset.gotoCid).then(() => $("#ev-detail").scrollIntoView({ behavior: "smooth" }))));
   const uniq = (xs) => ["all", ...[...new Set(xs)].sort()];
-  fillSelect($("#ev-cat"), uniq(comps.map((c) => c.category)).map((x) => ({ id: x, label: x })), "all");
-  fillSelect($("#ev-cov"), uniq(comps.map((c) => c.coverage)).map((x) => ({ id: x, label: x })), "all");
-  fillSelect($("#ev-flag"), uniq(comps.flatMap((c) => c.flags)).map((x) => ({ id: x, label: x.replace(/_/g, " ") })), "all");
+  const optLabel = (x) => (x === "all" ? "All" : x.replace(/_/g, " "));
+  fillSelect($("#ev-cat"), uniq(comps.map((c) => c.category)).map((x) => ({ id: x, label: optLabel(x) })), "all");
+  fillSelect($("#ev-cov"), uniq(comps.map((c) => c.coverage)).map((x) => ({ id: x, label: optLabel(x) })), "all");
+  fillSelect($("#ev-flag"), uniq(comps.flatMap((c) => c.flags)).map((x) => ({ id: x, label: optLabel(x) })), "all");
   ["#ev-cat", "#ev-cov", "#ev-flag"].forEach((s) => $(s).addEventListener("change", renderEvList));
   $("#ev-q").addEventListener("input", renderEvList);
-  $("#ev-legend").innerHTML = `<table class="mini">${Object.entries(cat.coverage_levels).map(([k, v]) => `<tr><td><b>${esc(k)}</b></td><td>${esc(v)}</td></tr>`).join("")}
-    ${Object.entries(cat.flags).map(([k, v]) => `<tr><td>${flagTags([k])}</td><td>${esc(v)}</td></tr>`).join("")}
-    ${Object.keys(VERDICT_TXT).map((k) => `<tr><td>${verdictTag(k)}</td><td>${k === "exact" ? "Re-executed original code matches the archive (relative difference ≤ 1e-9)." : k === "numerical_drift" ? "Rows, keys and labels match; some values differ (optimiser path / platform). Maximum differences are shown." : k === "incomplete" ? "The run failed or outputs do not line up with the archive." : "No engine run recorded yet."}</td></tr>`).join("")}</table>
-    ${cat.runs_configured ? "" : "<p class='muted'>No engine run directory configured (BEYONDVIX_RESEARCH_RUNS).</p>"}`;
+  $("#ev-legend").innerHTML = `<table><tbody>${Object.entries(cat.coverage_levels).map(([k, v]) => `<tr><td><span class="cov cov-${esc(k)}">${esc(k)}</span></td><td class="txt">${esc(v)}</td></tr>`).join("")}
+    ${Object.entries(cat.flags).map(([k, v]) => `<tr><td>${flagTags([k])}</td><td class="txt">${esc(v)}</td></tr>`).join("")}
+    ${Object.keys(VERDICT_TXT).map((k) => `<tr><td>${verdictTag(k)}</td><td class="txt">${k === "exact" ? "The re-executed original code matches the archive (relative difference ≤ 1e-9)." : k === "numerical_drift" ? "Rows, keys and labels match; some values differ because of optimiser paths or platform. Maximum differences are shown." : k === "incomplete" ? "The run failed, or its outputs do not line up with the archive." : "No engine run is recorded yet."}</td></tr>`).join("")}</tbody></table>
+    ${cat.runs_configured ? "" : "<p class='note'>No engine run directory is configured (BEYONDVIX_RESEARCH_RUNS).</p>"}`;
   renderEvList();
-  if (state.evStart && state.ev.components.some((c) => c.id === state.evStart)) loadEvComponent(state.evStart);
+  // open the linked component, or the first one, so the detail pane is never empty
+  const startId = state.evStart && state.ev.components.some((c) => c.id === state.evStart) ? state.evStart : comps[0]?.id;
+  if (startId) loadEvComponent(startId);
 }
 function renderEvList() {
-  const f = { cat: $("#ev-cat").value, cov: $("#ev-cov").value, flag: $("#ev-flag").value, q: $("#ev-q").value.trim().toLowerCase() };
-  const rows = state.ev.components.filter((c) => (f.cat === "all" || c.category === f.cat) && (f.cov === "all" || c.coverage === f.cov)
-    && (f.flag === "all" || c.flags.includes(f.flag)) && (!f.q || `${c.id} ${c.title} ${c.versions}`.toLowerCase().includes(f.q)));
+  const fl = { cat: $("#ev-cat").value, cov: $("#ev-cov").value, flag: $("#ev-flag").value, q: $("#ev-q").value.trim().toLowerCase() };
+  const rows = state.ev.components.filter((c) => (fl.cat === "all" || c.category === fl.cat) && (fl.cov === "all" || c.coverage === fl.cov)
+    && (fl.flag === "all" || c.flags.includes(fl.flag)) && (!fl.q || `${c.id} ${c.title} ${c.versions}`.toLowerCase().includes(fl.q)));
   $("#ev-list").innerHTML = `<table class="evlist"><thead><tr><th>ID</th><th>Component</th><th>Coverage</th><th>Reproduction</th></tr></thead><tbody>
-    ${rows.map((c) => `<tr tabindex="0" data-cid="${esc(c.id)}"><td>${esc(c.id)}</td><td>${esc(c.title)}<div class="muted small">${esc(c.category)} · ${esc(c.versions)}</div>${flagTags(c.flags)}</td>
-      <td><span class="cov cov-${esc(c.coverage)}">${esc(c.coverage)}</span></td><td>${c.reproduction.map((v) => verdictTag(v, true)).join(" ") || "<span class='muted'>—</span>"}</td></tr>`).join("")}
-    </tbody></table><p class="muted small">${rows.length} of ${state.ev.components.length} components</p>`;
+    ${rows.map((c) => `<tr tabindex="0" data-cid="${esc(c.id)}"${c.id === state.evSel ? ' class="on"' : ""}><td>${esc(c.id)}</td><td>${esc(c.title)}<div class="note">${esc(c.category)} · ${esc(c.versions)}</div>${flagTags(c.flags)}</td>
+      <td><span class="cov cov-${esc(c.coverage)}">${esc(c.coverage)}</span></td><td>${c.reproduction.map((v) => verdictTag(v, true)).join(" ") || "<span class='note'>—</span>"}</td></tr>`).join("")}
+    </tbody></table><p class="tablefoot">${rows.length} of ${state.ev.components.length} components</p>`;
   $("#ev-list").querySelectorAll("tr[data-cid]").forEach((tr) => {
     const go = () => loadEvComponent(tr.dataset.cid);
     tr.addEventListener("click", go); tr.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
@@ -489,38 +671,40 @@ function diffSummary(c) {
   if (c.status === "not_rewritten" || c.status === "byte_identical") return esc(c.status.replace(/_/g, " "));
   const m = (o) => Object.values(o || {}).filter((x) => typeof x === "number" && isFinite(x));
   const a = m(c.max_abs_diff), r = m(c.max_rel_diff);
-  return a.length ? `max |Δ| ${Math.max(...a).toExponential(2)}${r.length ? ` · rel ${Math.max(...r).toExponential(2)}` : ""}` : esc(c.status || c.note || "");
+  return a.length ? `max |Δ| ${Math.max(...a).toExponential(2)}${r.length ? ` · relative ${Math.max(...r).toExponential(2)}` : ""}` : esc(c.status || c.note || "");
 }
 async function loadEvComponent(cid) {
   const c = await guarded("evcomp", () => api(`research/component/${encodeURIComponent(cid)}`));
   if (!c) return;
+  state.evSel = cid;
+  $("#ev-list").querySelectorAll("tr[data-cid]").forEach((tr) => tr.classList.toggle("on", tr.dataset.cid === cid));
   history.replaceState(null, "", `#evidence/${encodeURIComponent(cid)}`);
   $("#ev-table").innerHTML = ""; $("#ev-table-title").hidden = true;
   const runs = c.reproduction.map((r) => r.verdict === "not_run" ? `<li><code>${esc(r.task)}</code> ${verdictTag("not_run")}</li>`
-    : `<li><code>${esc(r.task)}</code> ${verdictTag(r.verdict)} <span class="muted small">run ${esc(r.run_id)} · exit ${esc(r.exit_code)} · ${Math.round(r.wall_seconds || 0)} s · ${r.r_versions ? (([rv, eb, er]) => `R ${esc(rv)} · esback ${esc(eb)} · esreg ${esc(er)}`)(String(r.r_versions).split(" ")) : `Python ${esc(r.python)}`}</span>
-      ${r.path_patch && r.path_patch.length ? `<div class="small muted">Path-only patch: ${r.path_patch.map((p) => esc(typeof p === "string" ? p : JSON.stringify(p))).join("; ")}</div>` : ""}
-      ${r.review_note ? `<div class="small"><b>Reviewed:</b> ${esc(r.review_note)}</div>` : ""}
-      ${r.conclusion_check && r.conclusion_check.p_value_columns ? `<div class="small"><b>5% decisions:</b>
+    : `<li><code>${esc(r.task)}</code> ${verdictTag(r.verdict)} <span class="note">run ${esc(r.run_id)} · exit ${esc(r.exit_code)} · ${Math.round(r.wall_seconds || 0)} s · ${r.r_versions ? (([rv, eb, er]) => `R ${esc(rv)} · esback ${esc(eb)} · esreg ${esc(er)}`)(String(r.r_versions).split(" ")) : `Python ${esc(r.python)}`}</span>
+      ${r.path_patch && r.path_patch.length ? `<div class="note">Path-only patch: ${r.path_patch.map((p) => esc(typeof p === "string" ? p : JSON.stringify(p))).join("; ")}</div>` : ""}
+      ${r.review_note ? `<div><b>Reviewed:</b> ${esc(r.review_note)}</div>` : ""}
+      ${r.conclusion_check && r.conclusion_check.p_value_columns ? `<div><b>Decisions at 5%:</b>
         ${r.conclusion_check.decisions_flipped === 0 ? `none changed across ${r.conclusion_check.p_value_columns} p-value columns`
-          : `<span class="v-incomplete">${r.conclusion_check.decisions_flipped} changed</span> (${r.conclusion_check.flipped.map((f) => esc(f.table.split("/").pop() + " · " + f.column)).join("; ")})`}</div>` : ""}
-      <details class="small"><summary>${(r.comparisons || []).length} compared outputs</summary><table class="mini">${(r.comparisons || []).map((k, i) => `<tr><td>${String(k.table || "").endsWith(".csv") && k.status !== "not_rewritten"
-        ? `<button class="linkbtn" data-rtask="${esc(r.task)}" data-ridx="${i}">${esc(k.table)}</button>` : esc(k.table)}</td><td>${diffSummary(k)}</td></tr>`).join("")}</table></details></li>`).join("");
+          : `<span class="v-incomplete">${r.conclusion_check.decisions_flipped} changed</span> (${r.conclusion_check.flipped.map((x) => esc(x.table.split("/").pop() + " · " + x.column)).join("; ")})`}</div>` : ""}
+      <details><summary>${(r.comparisons || []).length} compared outputs</summary><table><tbody>${(r.comparisons || []).map((k, i) => `<tr><td class="txt">${String(k.table || "").endsWith(".csv") && k.status !== "not_rewritten"
+        ? `<button class="linkbtn" data-rtask="${esc(r.task)}" data-ridx="${i}">${esc(k.table)}</button>` : esc(k.table)}</td><td>${diffSummary(k)}</td></tr>`).join("")}</tbody></table></details></li>`).join("");
   $("#ev-detail").innerHTML = `<h3>${esc(c.id)} · ${esc(c.title)}</h3>
-    <p><span class="cov cov-${esc(c.coverage)}">${esc(c.coverage)}</span> ${flagTags(c.flags)} ${c.execution_labels.map((l) => `<span class="tag">${esc(l.replace(/_/g, " "))}</span>`).join(" ")}</p>
-    <p>${esc(c.method)}</p><p class="small"><b>Why this status:</b> ${esc(c.rationale)}</p>
-    ${c.caveats.length ? `<ul class="caveats">${c.caveats.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
-    <h4>Original sources</h4><ul class="small">${c.sources.map((s) => `<li><code>${esc(s)}</code></li>`).join("") || "<li class='muted'>—</li>"}</ul>
-    ${c.beyondvix.length ? `<h4>In BeyondVIX</h4><ul class="small">${c.beyondvix.map((s) => `<li><code>${esc(s)}</code></li>`).join("")}</ul>` : ""}
-    <h4>Reproduction by the research engine</h4><ul class="small">${runs || "<li class='muted'>No engine task (see status).</li>"}</ul>
+    <p><span class="cov cov-${esc(c.coverage)}">${esc(c.coverage)}</span> ${flagTags(c.flags)} ${c.execution_labels.map((l) => execTag(l)).join(" ")}</p>
+    <p>${esc(c.method)}</p><p><b>Why this status:</b> ${esc(c.rationale)}</p>
+    ${c.caveats.length ? `<h4>Caveats</h4><ul>${c.caveats.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+    <h4>Original sources</h4><ul>${c.sources.map((s) => `<li><code>${esc(s)}</code></li>`).join("") || "<li class='note'>—</li>"}</ul>
+    ${c.beyondvix.length ? `<h4>In BeyondVIX</h4><ul>${c.beyondvix.map((s) => `<li><code>${esc(s)}</code></li>`).join("")}</ul>` : ""}
+    <h4>Reproduction by the research engine</h4><ul>${runs || "<li class='note'>No engine task (see the status above).</li>"}</ul>
     <h4>Archived outputs <span class="tag arch">archived</span></h4>
-    <ul class="small">${c.archived_outputs.map((a) => `<li>${a.available ? `<button class="linkbtn" data-idx="${a.index}">${esc(a.label)}</button>` : `${esc(a.label)} <span class="muted">(not available)</span>`}
-      <div class="muted"><code>${esc((a.container ? a.container + "!" : "") + a.member)}</code></div></li>`).join("") || "<li class='muted'>None.</li>"}</ul>`;
+    <ul>${c.archived_outputs.map((a) => `<li>${a.available ? `<button class="linkbtn" data-idx="${a.index}">${esc(a.label)}</button>` : `${esc(a.label)} <span class="note">(not available)</span>`}
+      <div class="note"><code>${esc((a.container ? a.container + "!" : "") + a.member)}</code></div></li>`).join("") || "<li class='note'>None.</li>"}</ul>`;
   $("#ev-detail").querySelectorAll("button[data-idx]").forEach((b) => b.addEventListener("click", () => loadEvTable(cid, b.dataset.idx)));
   $("#ev-detail").querySelectorAll("button[data-rtask]").forEach((b) => b.addEventListener("click", () => loadEvReproduced(cid, b.dataset.rtask, b.dataset.ridx)));
 }
 function renderEvTable(t, title) {
   const h = $("#ev-table-title"); h.hidden = false; h.innerHTML = title;
-  $("#ev-table").innerHTML = `<table class="mini"><thead><tr>${t.columns.map((k) => `<th>${esc(k)}</th>`).join("")}</tr></thead><tbody>
+  $("#ev-table").innerHTML = `<table><thead><tr>${t.columns.map((k) => `<th>${esc(k)}</th>`).join("")}</tr></thead><tbody>
     ${t.records.map((r) => `<tr>${t.columns.map((k) => `<td>${fmtCell(r[k])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   h.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -528,23 +712,19 @@ async function loadEvReproduced(cid, task, idx) {
   const t = await guarded("evrep", () => api(`research/reproduced/${encodeURIComponent(cid)}/${encodeURIComponent(task)}/${idx}`, { limit: 200 }));
   if (!t) return;
   renderEvTable(t, `${esc(String(t.table).split("/").pop())} <span class="tag">reproduced · new execution</span>
-    <span class="muted small">written by run ${esc(t.run_id)} · showing ${t.shown} of ${t.rows.toLocaleString()} rows · compare with the archived table of the same name</span>`);
+    <span class="note">Written by run ${esc(t.run_id)}. Showing ${t.shown} of ${t.rows.toLocaleString("en-GB")} rows; compare with the archived table of the same name.</span>`);
 }
 async function loadEvTable(cid, idx) {
   const t = await guarded("evtab", () => api(`research/table/${encodeURIComponent(cid)}/${idx}`, { limit: 200 }));
   if (!t) return;
-  const h = $("#ev-table-title"); h.hidden = false;
-  h.innerHTML = `${esc(t.label)} <span class="tag arch">archived</span> <span class="muted small">${esc(t.source)} · showing ${t.shown} of ${t.rows.toLocaleString()} rows</span>`;
-  $("#ev-table").innerHTML = `<table class="mini"><thead><tr>${t.columns.map((k) => `<th>${esc(k)}</th>`).join("")}</tr></thead><tbody>
-    ${t.records.map((r) => `<tr>${t.columns.map((k) => `<td>${fmtCell(r[k])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
-  h.scrollIntoView({ behavior: "smooth", block: "start" });
+  renderEvTable(t, `${esc(t.label)} <span class="tag arch">archived</span> <span class="note">${esc(t.source)}. Showing ${t.shown} of ${t.rows.toLocaleString("en-GB")} rows.</span>`);
 }
 
 const LOADERS = { dashboard: initDashboard, comparison: initComparison, lab: initLab, backtest: initBacktest, docs: initDocs, evidence: initEvidence };
 
 (async function main() {
   try { state.meta = await api("meta"); }
-  catch (e) { $("#banner").className = "banner research"; $("#banner").textContent = `Could not load data: ${e.message}`; return; }
+  catch (e) { $("#banner").className = "banner research"; $("#banner").innerHTML = `<span><b>The data could not be loaded.</b> ${esc(e.message)}</span>`; return; }
   renderOverview();
   const [start, sub] = (location.hash || "#overview").slice(1).split("/");
   state.evStart = sub;
