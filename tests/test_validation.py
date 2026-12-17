@@ -24,8 +24,19 @@ def _oracle_sample(n=4000, seed=1):
     return y, np.full(n, Z), np.full(n, ES)
 
 
+def _oracle_sample_time_varying(n=4000, seed=1):
+    """Oracle forecasts under known, deterministic time-varying volatility.
+
+    The DQ/DES regressions include the forecast itself; a constant forecast is collinear with the
+    intercept, leaving a numerically singular covariance whose inversion is platform-dependent.
+    """
+    sigma = np.exp(0.5 * np.sin(2 * np.pi * np.arange(n) / 250))
+    y = sigma * np.random.default_rng(seed).standard_normal(n)
+    return y, sigma * Z, sigma * ES
+
+
 def test_calibration_tests_do_not_reject_oracle_and_reject_bad_var():
-    y, q, e = _oracle_sample()
+    y, q, e = _oracle_sample_time_varying()
     dq, des = conditional_calibration(y, q, e)
     assert dq.df == 3 and dq.p_value > 0.01 and des.p_value > 0.01
     dq_bad, _ = conditional_calibration(y, q * 0.6, e)
