@@ -1,0 +1,11 @@
+/* BeyondVIX online demo: the notice above the masthead. Uses the interface's own tokens. */
+.demo-bar { font-size: 12.5px; line-height: 1.5; color: var(--ink-2); background: var(--surface-2); border-bottom: 1px solid var(--rule); padding: 7px 0; }
+.demo-bar > span { display: block; max-width: 1320px; margin: 0 auto; padding: 0 var(--pad); }
+.demo-bar b { color: var(--ink); font-weight: 600; }
+.demo-bar a { color: var(--accent); }
+.demo-engine { white-space: nowrap; color: var(--muted); }
+.demo-engine::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin: 0 6px 1px 0; background: var(--faint); vertical-align: middle; }
+.demo-engine[data-state="loading"]::before { background: var(--warn); }
+.demo-engine[data-state="ready"]::before { background: var(--g); }
+.demo-engine[data-state="failed"]::before { background: var(--bad); }
+@media (max-width: 900px) { .demo-long { display: none; } }
