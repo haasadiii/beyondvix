@@ -22,6 +22,7 @@
     <button role="tab" id="tabbtn-lab" aria-controls="tab-lab" data-tab="lab">Information–Model Risk Lab</button>
     <button role="tab" id="tabbtn-backtest" aria-controls="tab-backtest" data-tab="backtest">Backtesting</button>
     <button role="tab" id="tabbtn-docs" aria-controls="tab-docs" data-tab="docs">Research Documentation</button>
+    <button role="tab" id="tabbtn-evidence" aria-controls="tab-evidence" data-tab="evidence">Research Evidence</button>
   </nav>
   <button id="theme" class="ghost" aria-label="Light theme" aria-pressed="false">◐</button>
 </header>
@@ -87,6 +88,10 @@
     <div id="c-cum" class="chart" role="img" aria-label="Cumulative loss difference"></div>
     <div id="c-grid-chart" class="chart" role="img" aria-label="Contrast intervals by period and market"></div>
   </div>
+  <div class="grid2">
+    <div><h3>Score robustness: FZ family G₂(e) = (−e)<sup>−p</sup> <span class="tag">new execution</span></h3><div id="c-alt" class="tablewrap"></div></div>
+    <div><h3>Combination diagnostics (one-sided, local) <span class="tag">new execution</span></h3><div id="c-comb" class="tablewrap"></div></div>
+  </div>
   <h3>Contrast grid: every period × market <span class="tag">new execution</span></h3>
   <div id="c-grid" class="tablewrap"></div>
   <div id="c-archived"></div>
@@ -131,6 +136,8 @@
     <label>Rolling window <input type="number" id="b-window" min="20" max="500" value="60"></label>
   </div>
   <div class="kpis" id="b-kpis"></div>
+  <h3>Conditional calibration and exact coverage <span class="tag">new execution</span></h3>
+  <div class="kpis" id="b-calib"></div>
   <div id="b-warn"></div>
   <div class="grid2">
     <div id="b-hits" class="chart" role="img" aria-label="Hit sequence and rolling hit rate"></div>
@@ -170,7 +177,17 @@ hit        = 1{y &lt; q}</pre>
         <tr><td><span class="tag">new execution</span></td><td>Inference run by BeyondVIX (bootstrap, HAC, coverage).</td></tr>
         <tr><td><span class="tag arch">archived</span></td><td>Values read verbatim from archived research outputs.</td></tr>
         <tr><td><span class="tag hyp">exact computation</span></td><td>Closed form under a fully specified hypothetical or synthetic process.</td></tr>
+        <tr><td><span class="tag">reproduced · new execution</span></td><td>Output of the original research code re-executed unmodified by the local research engine (Research Evidence tab).</td></tr>
       </table>
+      <h2>Original research and reproductions</h2>
+      <p>The original Python and R research code is preserved, not rewritten. A local research engine, kept outside the public repository, re-executes it unmodified in the original pinned environments. It then compares every output table with the archived original output.</p>
+      <ul>
+        <li><strong>94</strong> research components catalogued: 15 integrated in BeyondVIX, 69 executable as original code, 3 archived only, 2 superseded, 5 intentionally excluded (each with a reason).</li>
+        <li><strong>49 of 49</strong> engine re-executions completed: 22 <em>exact</em> (relative difference ≤ 1e-9) and 27 with <em>numerical drift</em>, meaning the same rows, keys and labels with slightly different values from optimiser and platform paths. None incomplete.</li>
+        <li>Every drift run has a reviewed note and an automatic check for changed decisions at the 5% level. Exactly one raw-p decision changed, in a regularisation sensitivity between two near-identical fits. Its Holm-adjusted conclusion is unchanged, and it is shown openly.</li>
+        <li>Failed or invalid inference in the original research is reproduced as failed and flagged, never used as evidence.</li>
+      </ul>
+      <p class="muted small">Details per component (method, sources, archived outputs, reproduction verdict, measured differences) are in the Research Evidence tab in local research mode.</p>
       <h2>Model cards</h2>
       <div id="docs-models"></div>
       <h2>Provenance and run metadata</h2>
@@ -183,7 +200,7 @@ hit        = 1{y &lt; q}</pre>
         <li>The 2026 holdout is <strong>retrospective</strong>: rules were frozen before scoring, but prices had already been realised. Some implied-volatility inputs are published after the equity close. It is not a prospective track record.</li>
         <li>Lower mean FZ0 does not prove statistical superiority, and non-rejection does not prove equal ability or correct calibration.</li>
         <li>Bootstrapping fixed losses does not recreate parameter estimation. HAC lags and block lengths are sensitivity conventions.</li>
-        <li>No validated misspecification-robust HAC boundary (encompassing) test is provided.</li>
+        <li>The app itself provides no misspecification-robust (encompassing) test. The official R encompassing and ESR tests run only in the local research engine; their archived and reproduced outputs are shown.</li>
         <li>GJR-FHS is a post-holdout benchmark and is not part of the frozen core selection.</li>
         <li>Synthetic data are simulated. They are never evidence about real markets.</li>
       </ul>
@@ -191,6 +208,32 @@ hit        = 1{y &lt; q}</pre>
       <p>The underlying study, <em>Beyond the VIX</em>, is academic group work (Group 8, Financial Engineering, University of Luxembourg).
         This application is a subsequent independent software development. It implements published methods itself and does not redistribute the group's data, code or manuscript.</p>
     </article>
+  </div>
+</section>
+<!-- ============================== EVIDENCE ============================== -->
+<section id="tab-evidence" aria-labelledby="tabbtn-evidence" class="panel" role="tabpanel" hidden>
+  <h2>Research Evidence Explorer</h2>
+  <p class="muted">Every component of the original research: method, original source files, archived outputs, and whether the
+    original code was re-executed here and how closely it reproduced the archive. Local research mode only.</p>
+  <div id="ev-unavailable" class="banner" hidden></div>
+  <div id="ev-body" hidden>
+    <div class="kpis" id="ev-kpis"></div>
+    <section class="findings" aria-label="Key findings"><h3>Key findings <span class="tag arch">archived research results</span></h3>
+      <p class="muted small">Every number below is read from the archived research outputs when the catalog is built. Click a component to see its source and reproduction status.</p>
+      <div id="ev-findings" class="findgrid"></div></section>
+    <div class="controls">
+      <label>Category <select id="ev-cat"></select></label>
+      <label>Coverage <select id="ev-cov"></select></label>
+      <label>Flag <select id="ev-flag"></select></label>
+      <label>Search <input id="ev-q" type="search" placeholder="DQ, bootstrap, ESR…"></label>
+    </div>
+    <div class="grid2 ev-grid">
+      <div id="ev-list" class="tablewrap"></div>
+      <article id="ev-detail" class="evdetail"><p class="muted">Select a component.</p></article>
+    </div>
+    <h3 id="ev-table-title" hidden></h3>
+    <div id="ev-table" class="tablewrap"></div>
+    <details class="small"><summary>Legend</summary><div id="ev-legend"></div></details>
   </div>
 </section>
 </main>

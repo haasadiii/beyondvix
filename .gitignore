@@ -19,7 +19,6 @@ build/
 dist/
 # Research material that could be extracted next to the repo: never commit
 Archives/
-Group8_*/
 Results/
 MANIFEST.csv
 *.csv
@@ -33,3 +32,6 @@ MANIFEST.csv
 .claude/
 .coverage
 htmlcov/
+
+# Local research layout (archive member names): never commit
+research_layout.json

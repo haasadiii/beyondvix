@@ -17,6 +17,7 @@ from typing import Annotated, Any
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Query
+from fastapi import Path as Path_
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -223,6 +224,54 @@ def create_app(provider: Any | None = None, allowed_hosts: list[str] | None = No
         res = prov.verify_manifest()
         res["checked_utc"] = datetime.now(UTC).isoformat(timespec="seconds")
         return res
+
+    store: dict[str, Any] = {}
+
+    def evidence_store() -> Any:
+        from .evidence import EvidenceStore, EvidenceUnavailableError
+
+        if prov.mode != DataMode.RESEARCH:
+            raise HTTPException(409, "The Research Evidence Explorer needs local research mode.")
+        if "s" not in store:
+            try:
+                store["s"] = EvidenceStore.from_env(prov)
+            except EvidenceUnavailableError as exc:
+                raise HTTPException(409, str(exc)) from exc
+        return store["s"]
+
+    @app.get("/api/research/catalog")
+    def get_research_catalog() -> dict[str, Any]:
+        return evidence_store().summary()
+
+    @app.get("/api/research/component/{cid}")
+    def get_research_component(cid: Annotated[str, Path_(pattern=r"^[A-Za-z0-9._-]{1,32}$")]) -> dict[str, Any]:
+        try:
+            return evidence_store().component(cid)
+        except KeyError as exc:
+            raise HTTPException(404, "unknown component") from exc
+
+    @app.get("/api/research/table/{cid}/{index}")
+    def get_research_table(
+        cid: Annotated[str, Path_(pattern=r"^[A-Za-z0-9._-]{1,32}$")],
+        index: Annotated[int, Path_(ge=0, le=99)],
+        limit: Annotated[int, Query(ge=1, le=1000)] = 200,
+    ) -> dict[str, Any]:
+        try:
+            return evidence_store().table(cid, index, limit)
+        except KeyError as exc:
+            raise HTTPException(404, "unknown component or output") from exc
+
+    @app.get("/api/research/reproduced/{cid}/{task}/{index}")
+    def get_research_reproduced(
+        cid: Annotated[str, Path_(pattern=r"^[A-Za-z0-9._-]{1,32}$")],
+        task: Annotated[str, Path_(pattern=r"^[a-z0-9-]{1,40}$")],
+        index: Annotated[int, Path_(ge=0, le=999)],
+        limit: Annotated[int, Query(ge=1, le=1000)] = 200,
+    ) -> dict[str, Any]:
+        try:
+            return evidence_store().reproduced(cid, task, index, limit)
+        except KeyError as exc:
+            raise HTTPException(404, "no reproduced table for this request") from exc
 
     @app.get("/vendor/plotly.min.js", include_in_schema=False)
     def plotly_js() -> FileResponse:

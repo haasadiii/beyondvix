@@ -26,8 +26,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
+from typing import Any
 
 import numpy as np
+from scipy.integrate import quad
 from scipy.optimize import brentq
 from scipy.stats import norm
 
@@ -82,8 +84,35 @@ class ScaleMixture:
         return self.partial_expectation(q) / (-alpha * e) + q / e + float(np.log(-e)) - 1.0
 
 
+class QuadratureLaw:
+    """Any continuous law given as a frozen ``scipy.stats`` distribution; A(q) by numerical quadrature.
+
+    Used to check the regret identity beyond normal mixtures (e.g. a standardised Student-t5, as in
+    the original theory verification). Slower than :class:`ScaleMixture`; intended for checks.
+    """
+
+    def __init__(self, dist: Any) -> None:
+        self.dist = dist
+
+    def cdf(self, u: float) -> float:
+        return float(self.dist.cdf(u))
+
+    def partial_expectation(self, q: float) -> float:
+        val, _ = quad(lambda y: (q - y) * self.dist.pdf(y), -np.inf, q, epsabs=1e-12, epsrel=1e-12, limit=200)
+        return float(val)
+
+    def oracle(self, alpha: float = DEFAULT_ALPHA) -> tuple[float, float]:
+        q = float(self.dist.ppf(alpha))
+        return q, q - self.partial_expectation(q) / alpha
+
+    def expected_fz0(self, q: float, e: float, alpha: float = DEFAULT_ALPHA) -> float:
+        if not (e <= q < 0):
+            raise ValueError("forecast must satisfy e <= q < 0")
+        return self.partial_expectation(q) / (-alpha * e) + q / e + float(np.log(-e)) - 1.0
+
+
 def regret_identity_terms(
-    law: ScaleMixture, q: float, e: float, alpha: float = DEFAULT_ALPHA
+    law: ScaleMixture | QuadratureLaw, q: float, e: float, alpha: float = DEFAULT_ALPHA
 ) -> dict[str, float]:
     """Exact regret decomposition R(q, -s) - R(q*, -s*) = D(q)/s + [s*/s - 1 + log(s/s*)].
 

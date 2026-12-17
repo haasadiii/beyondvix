@@ -110,15 +110,82 @@ def block_bootstrap_mean(
     )
 
 
-def holm(pvalues: ArrayLike) -> NDArray[np.float64]:
-    """Holm (1979) adjusted p-values. Missing (NaN) p-values enter as 1 (conservative)."""
+@dataclass(frozen=True)
+class SynchronousBootstrapRow:
+    column: str
+    block: int
+    mean: float
+    ci_lower: float
+    ci_upper: float
+    p_centered: float
+    p_holm: float
+    draws: int
+    seed: int
+    n: int
+
+    def to_dict(self) -> dict[str, float | int | str]:
+        return asdict(self)
+
+
+def synchronous_block_bootstrap(
+    D: ArrayLike,
+    columns: list[str] | None = None,
+    blocks: tuple[int, ...] = (5, 10, 20),
+    draws: int = 3999,
+    seed: int = 20261213,
+    level: float = 0.95,
+) -> list[SynchronousBootstrapRow]:
+    """Synchronous circular moving-block bootstrap of several aligned loss-difference series.
+
+    One index matrix is drawn per block length and applied to *all* columns of ``D`` (n x k), so the
+    cross-sectional dependence between markets is preserved. A single generator seeded once is
+    consumed in the order of ``blocks`` (the archived research protocol: seed 20261213, blocks 5, 10,
+    20). Holm adjustment is applied across the k columns within each block length.
+    """
+    M = np.asarray(D, dtype=float)
+    if M.ndim != 2:
+        raise ValueError("D must be a 2-D array (observations x series)")
+    if not np.isfinite(M).all():
+        raise ValueError("D must be finite and aligned (no missing dates)")
+    n, k = M.shape
+    names = columns if columns is not None else [str(j) for j in range(k)]
+    if len(names) != k:
+        raise ValueError("columns must name every series")
+    rng = np.random.default_rng(seed)
+    mu = M.mean(axis=0)
+    a = (1 - level) / 2
+    rows: list[SynchronousBootstrapRow] = []
+    for L in blocks:
+        idx = circular_block_indices(n, L, draws, rng)
+        means = M[idx].mean(axis=1)
+        p = (1 + (np.abs(means - mu) >= np.abs(mu)).sum(axis=0)) / (draws + 1)
+        adj = holm(p)
+        ci = np.quantile(means, [a, 1 - a], axis=0)
+        for j in range(k):
+            rows.append(SynchronousBootstrapRow(
+                column=names[j], block=L, mean=float(mu[j]), ci_lower=float(ci[0, j]),
+                ci_upper=float(ci[1, j]), p_centered=float(p[j]), p_holm=float(adj[j]),
+                draws=draws, seed=seed, n=n,
+            ))
+    return rows
+
+
+def holm(pvalues: ArrayLike, family_size: int | None = None) -> NDArray[np.float64]:
+    """Holm (1979) adjusted p-values. Missing (NaN) p-values enter as 1 (conservative).
+
+    ``family_size`` > len(pvalues) pads the family with untested hypotheses (each treated as p = 1),
+    as in the archived "padded" multiplicity audits (e.g. 12 observed tests in a planned family of 60).
+    """
     p = np.asarray(pvalues, dtype=float).copy()
     p[~np.isfinite(p)] = 1.0
     k = len(p)
     if k == 0:
         return p
+    m = k if family_size is None else int(family_size)
+    if m < k:
+        raise ValueError("family_size cannot be smaller than the number of p-values")
     order = np.argsort(p, kind="stable")
-    adj_sorted = np.minimum(1.0, (k - np.arange(k)) * p[order])
+    adj_sorted = np.minimum(1.0, (m - np.arange(k)) * p[order])
     adj_sorted = np.maximum.accumulate(adj_sorted)
     out = np.empty(k)
     out[order] = adj_sorted

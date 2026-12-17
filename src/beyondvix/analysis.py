@@ -18,7 +18,7 @@ from typing import Any, Protocol
 import numpy as np
 import pandas as pd
 
-from . import inference, metrics, theory
+from . import inference, metrics, theory, validation
 from .data import (
     AlignedSample,
     DataMode,
@@ -166,6 +166,19 @@ def compare(p: Provider, period: str, market: str, model_a: str, model_b: str,
     pb = metrics.pinball(s.returns, s.q[model_b])
     hac = inference.hac_mean_test(d, hac_lags)
     bs = _bootstrap(d, block, draws, seed)
+    y, qa, ea, qb, eb = s.returns, s.q[model_a], s.e[model_a], s.q[model_b], s.e[model_b]
+    alt = []
+    for shape in (0.5, 1.0, 1.5):
+        da = validation.fz_family(y, qa, ea, shape) - validation.fz_family(y, qb, eb, shape)
+        t = inference.hac_mean_test(da, hac_lags)
+        alt.append({"shape": shape, "mean_diff": t.mean, "hac_se": t.se, "p_two_sided": t.p_two_sided})
+    local = []
+    for name, (q0, e0, q1, e1) in ((model_a, (qa, ea, qb, eb)), (model_b, (qb, eb, qa, ea))):
+        dr = validation.directional_score_test(y, q0, e0, q1, e1, hac_lags).to_dict()
+        fx = [dict(weight=w, **validation.fixed_weight_test(y, q0, e0, q1, e1, w, hac_lags).to_dict())
+              for w in (0.25, 0.5, 0.75)]
+        local.append({"endpoint": name, "towards": model_b if name == model_a else model_a,
+                      "directional": dr, "fixed_weights": fx})
     return _clean({
         "execution": "new_execution",
         "period": period, "market": market, "model_a": model_a, "model_b": model_b,
@@ -174,6 +187,8 @@ def compare(p: Provider, period: str, market: str, model_a: str, model_b: str,
         "mean_diff_pinball": float((pa - pb).mean()),
         "hac": asdict(hac),
         "bootstrap": bs.to_dict(),
+        "alternative_scores": alt,
+        "combination_tests": local,
         "dates": s.dates,
         "cumulative_diff": np.cumsum(d).tolist(),
         "daily_diff": d.tolist(),
@@ -184,6 +199,10 @@ def compare(p: Provider, period: str, market: str, model_a: str, model_b: str,
             "Holm control is meaningful for a pre-specified pair; interactively chosen pairs or date windows are "
             "exploratory and not covered by any family-wise correction.",
             "Non-rejection is not evidence of equal predictive ability.",
+            "Alternative FZ shapes (G2 = (-e)^-p) are all strictly consistent; rankings can differ by shape. Levels "
+            "are not comparable across shapes.",
+            "Directional and fixed-weight tests are one-sided local diagnostics of whether moving one forecast "
+            "towards the other lowers FZ0; they are not the formal encompassing test.",
         ],
     })
 
@@ -262,12 +281,18 @@ def backtest(p: Provider, period: str, market: str, model: str, start: str | Non
     severity = (y[hit_idx] / e[hit_idx]) if len(hit_idx) else np.array([])
     p_adj = metrics.prob_no_adjacent_hits(len(h), int(h.sum())) if 0 < h.sum() <= len(h) else None
     warnings = list(cov.warnings)
+    calib = [w.to_dict() for w in validation.conditional_calibration(y, q, e, lags=10)] if len(h) >= 30 else []
+    exact = validation.exact_coverage(y, q).to_dict()
+    if calib and h.sum() < 10:
+        warnings.append(f"Only {int(h.sum())} hits: DQ/DES asymptotic Wald tests are unreliable with sparse breaches.")
     if len(h) < 250:
         warnings.append(f"Short sample (n = {len(h)}): expected hits {0.05 * len(h):.1f}; power is limited.")
     return _clean({
         "execution": "new_execution",
         "period": period, "market": market, "model": model,
         "coverage": cov.to_dict(),
+        "conditional_calibration": calib,
+        "exact_coverage": exact,
         "dates": s.dates,
         "returns": y.tolist(), "q": q.tolist(), "e": e.tolist(), "hits": h.tolist(),
         "rolling_hit_rate": roll.tolist(), "window": window,
@@ -281,6 +306,9 @@ def backtest(p: Provider, period: str, market: str, model: str, start: str | Non
             "ES severity ratio = mean(return / ES) on hit days: about 1 if ES is unbiased for the tail mean "
             "(descriptive, no formal test).",
             "P(no adjacent hits) assumes IID exchangeable placement of the observed hits: illustrative only.",
+            "DQ / DES: Patton-Ziegel-Chen (2019) conditional calibration regressions on [1, lagged residual, forecast], "
+            "Bartlett HAC(10), Wald chi2(3). DES is the only check here that involves ES.",
+            "Exact binomial test and Clopper-Pearson interval assume independent breaches (hit: y <= q).",
         ],
     })
 
