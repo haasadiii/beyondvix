@@ -1,21 +1,22 @@
 # BeyondVIX · Model Risk Intelligence Lab
 
-**Is richer information worth its model risk?** BeyondVIX is a local web app and Python package for
-evaluating one-day 5% Value-at-Risk (VaR) and Expected Shortfall (ES) forecasts. Its central demonstration
-makes one result tangible: a forecaster with strictly more information has a better *ideal* forecast, but
+**Does information gain outweigh model risk?** BeyondVIX is a web app and Python package for evaluating
+one-day 5% Value-at-Risk (VaR) and Expected Shortfall (ES) forecasts. Its central demonstration makes one
+result tangible: a forecaster with strictly more information has an *oracle* forecast at least as good, but
 its *fitted* forecast can still lose, and observed losses alone cannot tell you why.
 
 ```
 ΔR  =  −G  +  E₁  −  E₀
 ```
 
-- ΔR: expected FZ0 loss difference, rich method minus baseline (negative favours the rich method).
-- G ≥ 0: ideal information gain between the two oracle forecasts.
-- E₀, E₁ ≥ 0: excess forecast risk of each fitted method relative to its own oracle.
+- ΔR: expected FZ0 loss difference, better-informed model (I₁) minus baseline (I₀); negative favors the
+  better-informed model.
+- G ≥ 0: information gain, the difference between the two oracle forecasts' expected scores.
+- E₀, E₁ ≥ 0: model risk, the excess expected loss of each fitted model over its own oracle.
 
-The data identify ΔR only. BeyondVIX shows the whole line of (G, E₁ − E₀) values consistent with one
+Observed losses estimate ΔR only. BeyondVIX shows the whole line of (G, E₁ − E₀) values consistent with one
 observed loss difference. In a synthetic world with a known data-generating process, it also shows where
-the truth lies on that line.
+the known-process value lies on that line.
 
 > Research and educational software. Not a validated production, trading or regulatory risk engine,
 > and not investment advice.
@@ -23,25 +24,35 @@ the truth lies on that line.
 **[Open the online demo](https://haasadiii.github.io/beyondvix/)**. It runs in the browser on synthetic data, with nothing to
 install. Default views are precomputed, and every other result is computed live by the same Python code, in WebAssembly.
 
-![Information–model risk lab](docs/screenshots/lab.png)
+![Overview: the research question and the risk balance](docs/screenshots/overview.png)
 
 ## Features
 
 | Feature | What it does | Status |
 |---|---|---|
-| **Risk dashboard** | VaR/ES against realised returns, breach markers, date-range filter, aligned-sample score table (FZ0, pinball, hits, Kupiec, Christoffersen), CSV export | Working |
-| **Model comparison** | Paired FZ0 differences A − B; Bartlett HAC t-test; circular block bootstrap (CI and centred p); contrast grid across period × market with Holm per period; score robustness across the FZ family G₂(e) = (−e)^−p; one-sided directional and fixed-weight combination diagnostics; archived results side by side in research mode | Working |
-| **Information–model risk lab** | Exact two-state world with live sliders (G, E₁, E₀, ΔR waterfall); identification diagram; historical-vs-holdout contrasts | Working |
+| **Risk forecasts** | VaR/ES against realized returns, breach markers, date-range filter, aligned-sample score table (FZ0, pinball, hits, Kupiec, Christoffersen), CSV export | Working |
+| **Model comparison** | Paired FZ0 differences A − B; Bartlett HAC t-test; circular block bootstrap (CI and centered p); contrast grid across period × market with Holm per period; score robustness across the FZ family G₂(e) = (−e)^−p; one-sided directional and fixed-weight combination diagnostics; archived results side by side in research mode | Working |
+| **Decomposition lab** | Exact two-regime example with live sliders, drawn as a "risk balance" of −G, +E₁ and −E₀; identification diagram; historical-vs-holdout contrasts | Working |
 | **Backtesting** | Kupiec UC, Christoffersen independence/CC, exact binomial coverage with Clopper–Pearson interval, DQ/DES conditional calibration (Patton–Ziegel–Chen), rolling hit rate, breach severity vs ES, sparse-hit and short-sample warnings | Working |
 | **Methods** | Methods, execution labels, model cards, provenance, run metadata download, archive manifest verification (research mode) | Working |
 | **Research evidence** (research mode) | Explorer over a local evidence catalog: every research component with its method, original sources, coverage status, scientific flags (exploratory, post-holdout, failed inference, superseded), archived output previews and reproduction verdicts from local re-execution runs | Working |
 | Prospective forecast ledger | Append-only, timestamped forecast log | Deferred |
 
-Screenshots in `docs/screenshots/` are real headless-Chrome renders of the synthetic demo.
+Screenshots in `docs/screenshots/` are headless-Chromium renders of the synthetic demo (desktop, 1440 px).
 
-Every page opens with the same three-part summary: what is tested, what the evidence shows (generated from the
-numbers on screen, with unadjusted and Holm-adjusted results kept apart) and what the result does not establish.
-Detailed diagnostics sit behind expandable sections.
+Every analytical page states its result first (generated from the numbers on screen, with unadjusted and
+Holm-adjusted results kept apart), next to the question it answers and the limits that matter. Detailed
+diagnostics sit behind expandable sections, and each page ends with a link to the next step.
+
+| Overview | Risk forecasts | Model comparison |
+|---|---|---|
+| ![Overview](docs/screenshots/overview.png) | ![Risk forecasts](docs/screenshots/dashboard.png) | ![Model comparison](docs/screenshots/comparison.png) |
+| **Decomposition lab** | **Backtesting** | **Methods** |
+| ![Decomposition lab](docs/screenshots/lab.png) | ![Backtesting](docs/screenshots/backtest.png) | ![Methods](docs/screenshots/docs.png) |
+
+Design and editorial decisions are documented in [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md),
+[`docs/FINANCIAL_TERMINOLOGY.md`](docs/FINANCIAL_TERMINOLOGY.md), [`docs/EDITORIAL_REVIEW.md`](docs/EDITORIAL_REVIEW.md)
+and [`docs/FINAL_QA.md`](docs/FINAL_QA.md).
 
 ## Quickstart (synthetic demo, no private data, no API key)
 
@@ -113,7 +124,7 @@ scale mixtures. Tests check them against numerical quadrature.
 s_t, and an observable noisy signal x_t = s_t + ν_t. I₀ (past returns) and I₁ (plus the signal) have
 closed-form conditional laws, so oracle forecasts and exact conditional expected scores exist. In the
 holdout the signal degrades while the fitted signal model keeps its frozen coefficients. This is a
-stylised analogue of an information advantage that fails to transfer. It is not calibrated to any market.
+stylized analogue of an information advantage that fails to transfer. It is not calibrated to any market.
 
 ## Research integration and reproducibility (local)
 
@@ -164,7 +175,7 @@ Every API response and UI panel states what kind of number it shows:
 `rescoring` (scores recomputed from saved forecasts), `new_execution` (inference run by BeyondVIX),
 `archived` (read verbatim from archived research outputs, research mode only) and `exact_computation`
 (closed form under a fully specified hypothetical process, or conditional expected scores under the known
-synthetic DGP averaged over the realised dates).
+synthetic data-generating process averaged over the realized dates).
 
 ## Architecture
 
@@ -203,10 +214,10 @@ returns that agree across models.
 
 ## Limitations
 
-- Bootstrapping fixed realised losses does not recreate parameter estimation. HAC lags and block lengths
+- Resampling fixed realized losses does not capture parameter-estimation error. HAC lags and block lengths
   are sensitivity conventions, not validity proofs. Non-rejection is not evidence of equal predictive
   ability, and lower mean FZ0 is not evidence of superiority.
-- The app itself provides no misspecification-robust (encompassing) test. The official R encompassing and ESR
+- The app itself provides no misspecification-robust (encompassing) test. The original R encompassing and ESR
   tests run only in the local research engine, and the app shows their archived and reproduced outputs.
 - Coverage tests concern VaR hits only. The ES severity ratio is descriptive.
 - A retrospective holdout is not a prospective track record.
@@ -217,9 +228,13 @@ returns that agree across models.
 ## Credit, contribution and rights
 
 The underlying study, *Beyond the VIX*, is academic group work by Group 8 (Financial Engineering, University
-of Luxembourg). This application is a **subsequent independent software development** by the repository
-owner: the scoring, inference, theory and synthetic-world code were written independently from published
-formulas. The group's data, code, results and manuscript are not included.
+of Luxembourg). This application is a **subsequent, independent, AI-assisted software project** by
+**Hamid Asadi** (MSc Digital Transformation & FinTech, University of Luxembourg): the scoring, inference, theory
+and synthetic-world code were written independently from published formulas. The group's data, code, results
+and manuscript are not included. The project is not affiliated with or endorsed by the University of Luxembourg.
+
+**Typeface.** Instrument Sans and the Noto Sans / Noto Sans Math symbol subsets are self-hosted under the SIL Open
+Font License 1.1; see [`src/beyondvix/static/fonts/README.md`](src/beyondvix/static/fonts/README.md).
 
 **Licence.** The original software code in this repository is released under the [MIT License](LICENSE).
 The licence excludes third-party materials, market data and research archives; see [`NOTICE.md`](NOTICE.md).
@@ -239,7 +254,7 @@ It serves the unmodified interface and answers its API requests in the browser:
   through the real FastAPI app.
 - Every other request (date ranges, other model pairs, block length, bootstrap draws, rolling window, lab sliders,
   CSV export) runs the same FastAPI app on [Pyodide](https://pyodide.org) (CPython compiled to WebAssembly) in a Web
-  Worker, with the wheel built from this checkout. The first visit downloads about 35 MB, which the browser then caches.
+  Worker, with the wheel built from this checkout. The first visit downloads about 38 MB (uncompressed), which the browser usually caches for later visits.
 - Browser and native results agree to floating-point rounding (relative differences below 1e-12, bootstrap included).
 - Research mode is not available online. The demo has no research data.
 
@@ -248,7 +263,7 @@ See [`docs/PROFESSOR_DEMO.md`](docs/PROFESSOR_DEMO.md) for a five-minute walkthr
 
 ## References
 
-Christoffersen (1998) IER 39(4) · Diebold & Mariano (1995) JBES 13(3) · Fissler & Ziegel (2016) AoS 44(4) ·
+Christoffersen (1998) IER 39(4) · Diebold & Mariano (1995) JBES 13(3) · Engle & Manganelli (2004) JBES 22(4) · Fissler & Ziegel (2016) AoS 44(4) ·
 Holm (1979) SJS 6(2) · Holzmann & Eulert (2014) AOAS 8(1) · Künsch (1989) AoS 17(3) · Kupiec (1995) JDerivatives 3(2) ·
 Newey & West (1987) Econometrica 55(3) · Patton, Ziegel & Chen (2019) J. Econometrics 211(2) ·
 Politis & Romano (1992) · RiskMetrics Technical Document (1996).

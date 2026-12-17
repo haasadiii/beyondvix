@@ -6,6 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <title>BeyondVIX · Model Risk Intelligence Lab</title>
 <script>/* apply the saved theme before first paint */ if (localStorage.getItem("bvx-theme") === "dark") document.documentElement.classList.add("dark");</script>
+<link rel="preload" href="/static/fonts/instrument-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/styles.css">
 <script src="/vendor/plotly.min.js" defer></script>
 <script src="/static/app.js" type="module"></script>
@@ -14,128 +15,150 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="masthead">
   <div class="masthead-row">
-    <a class="wordmark" href="#overview" data-goto="overview">BeyondVIX <span class="wordmark-sub">Tail-risk forecast evaluation</span></a>
+    <a class="brand" href="#overview" data-goto="overview" aria-label="BeyondVIX, overview">
+      <svg class="mark" viewBox="0 0 30 22" aria-hidden="true">
+        <path class="beam" d="M3 5.2 27 10" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+        <path class="fulcrum" d="M15 8.6 20.2 20H9.8Z"/>
+        <circle class="weight" cx="24.6" cy="6.2" r="3"/>
+      </svg>
+      <span class="wordmark">Beyond<span>VIX</span></span>
+    </a>
+    <span class="descriptor">Model Risk Intelligence Lab</span>
     <span id="mode-chip" class="mode-chip" hidden></span>
     <button id="theme" class="textbtn" aria-pressed="false">Dark theme</button>
   </div>
   <nav class="tabs" role="tablist" aria-label="Sections">
     <button role="tab" id="tabbtn-overview" aria-controls="tab-overview" data-tab="overview" aria-selected="true">Overview</button>
-    <button role="tab" id="tabbtn-dashboard" aria-controls="tab-dashboard" data-tab="dashboard">Risk dashboard</button>
+    <button role="tab" id="tabbtn-dashboard" aria-controls="tab-dashboard" data-tab="dashboard">Risk forecasts</button>
     <button role="tab" id="tabbtn-comparison" aria-controls="tab-comparison" data-tab="comparison">Model comparison</button>
-    <button role="tab" id="tabbtn-lab" aria-controls="tab-lab" data-tab="lab">Information–model risk lab</button>
+    <button role="tab" id="tabbtn-lab" aria-controls="tab-lab" data-tab="lab">Decomposition lab</button>
     <button role="tab" id="tabbtn-backtest" aria-controls="tab-backtest" data-tab="backtest">Backtesting</button>
-    <button role="tab" id="tabbtn-docs" aria-controls="tab-docs" data-tab="docs">Methods</button>
     <button role="tab" id="tabbtn-evidence" aria-controls="tab-evidence" data-tab="evidence">Research evidence</button>
+    <button role="tab" id="tabbtn-docs" aria-controls="tab-docs" data-tab="docs">Methods</button>
   </nav>
 </header>
 
-<div id="banner" class="banner" role="status" aria-live="polite">Loading data mode…</div>
+<div id="banner" class="banner" role="status" aria-live="polite"><span>Loading…</span></div>
 
 <main id="main">
 
 <!-- ============================== OVERVIEW ============================== -->
 <section id="tab-overview" aria-labelledby="tabbtn-overview" class="panel" role="tabpanel">
-  <header class="page-head">
-    <p class="kicker">Research question</p>
-    <h1>Is richer information worth its model risk?</h1>
-    <p class="dek">BeyondVIX evaluates one-day 5% Value-at-Risk (VaR) and Expected Shortfall (ES) forecasts.
-      Its central question is narrow. When a forecaster has strictly more information, its ideal forecast is better.
-      Its fitted forecast need not be, and observed losses alone cannot show why.</p>
-  </header>
+  <section class="hero" aria-label="Research question">
+    <div>
+      <p class="kicker">Tail-risk forecasting · Value-at-Risk and Expected Shortfall</p>
+      <h1>Does information gain outweigh model risk?</h1>
+      <p class="dek">Adding a predictive signal can only improve a risk model’s oracle, or best attainable, forecast.
+        But the fitted model must also estimate the signal’s effect, and that estimation error is model risk. BeyondVIX evaluates one-day 5% Value-at-Risk (VaR) and Expected Shortfall (ES)
+        forecasts to show when the better-informed model actually wins, and what observed losses can and cannot reveal about why.</p>
+      <div class="actions">
+        <a class="btn primary" href="#lab" data-goto="lab">Open the decomposition lab</a>
+        <a class="textlink" href="#comparison" data-goto="comparison">Compare the models</a>
+      </div>
+    </div>
+    <figure class="hero-fig balance">
+      <div class="fig-head"><b>The risk balance</b> <span class="tag hyp">exact computation</span></div>
+      <div id="ov-balance" role="img" aria-label="Decomposition of the expected loss difference"></div>
+      <figcaption id="ov-balance-cap">Computing the default example…</figcaption>
+    </figure>
+  </section>
 
   <section class="identity" aria-label="The loss decomposition">
-    <div class="equation" aria-label="Delta R equals minus G plus E1 minus E0">
-      ΔR = <span class="g">−G</span> + <span class="e1">E₁</span> − <span class="e0">E₀</span>
+    <div>
+      <div class="equation" aria-label="Delta R equals minus G plus E1 minus E0">ΔR = <span class="g">−G</span> + <span class="e1">E₁</span> − <span class="e0">E₀</span></div>
+      <p class="equation-cap">An exact identity in expected FZ0 loss, the Patton–Ziegel–Chen score for VaR and ES jointly. Lower is better.</p>
     </div>
     <dl class="defs">
-      <div><dt>ΔR</dt><dd>Expected FZ0 loss difference, rich method minus baseline. Negative values favour the rich method.</dd></div>
-      <div><dt class="g">G ≥ 0</dt><dd>Information gain: how much the ideal (oracle) forecast improves with the extra information.</dd></div>
-      <div><dt><span class="e1">E₁</span>, <span class="e0">E₀</span> ≥ 0</dt><dd>Excess risk: how far each fitted method falls short of its own oracle.</dd></div>
+      <div><dt>ΔR</dt><dd><span class="def-name">Net effect</span>Expected loss of the better-informed model minus that of the baseline. Below zero, the better-informed model wins.</dd></div>
+      <div><dt class="g">G ≥ 0</dt><dd><span class="def-name">Information gain</span>How much the ideal (oracle) forecast improves when the extra information is used.</dd></div>
+      <div><dt><span class="e1">E₁</span>, <span class="e0">E₀</span> ≥ 0</dt><dd><span class="def-name">Model risk</span>Excess loss of each fitted model over its own oracle. E₁ belongs to the better-informed model, E₀ to the baseline.</dd></div>
     </dl>
-    <p class="note">Observed losses identify ΔR only. G and the E terms cannot be separated with real data. The synthetic world can show them because its data-generating process is known.</p>
   </section>
+  <p class="note">Observed losses estimate ΔR only. G, E₁ and E₀ can be separated only when the data-generating process is known, as in the lab and the synthetic demonstration data.</p>
 
-  <section class="brief" aria-label="Summary of the evidence">
-    <div>
-      <h2>What is tested</h2>
-      <p id="ov-tested">Whether the richer forecast achieves a lower expected FZ0 loss than the baseline, market by market, in the historical period and in the holdout. FZ0 scores VaR and ES jointly; lower is better.</p>
-    </div>
-    <div>
-      <h2>What the evidence shows</h2>
-      <p id="ov-finding" class="finding-text">Computing the primary contrasts…</p>
-    </div>
-    <div>
-      <h2>What it does not establish</h2>
-      <p>A lower mean score is not proof of superiority, and non-rejection is not proof of equal ability. A change of sign between periods is descriptive, not a demonstrated structural break. The holdout is retrospective, not a prospective track record.</p>
-    </div>
-  </section>
-
-  <div class="cols">
+  <div class="ov-grid">
     <section>
-      <h2 class="section-title">Contents</h2>
-      <ol class="toc-list">
-        <li><button class="linkrow" data-goto="dashboard"><span class="toc-name">Risk dashboard</span><span class="toc-desc">VaR and ES forecasts against realised returns, breaches and scores on the common sample.</span></button></li>
-        <li><button class="linkrow" data-goto="comparison"><span class="toc-name">Model comparison</span><span class="toc-desc">Paired FZ0 loss differences with HAC and block-bootstrap inference, Holm-adjusted across markets.</span></button></li>
-        <li><button class="linkrow" data-goto="lab"><span class="toc-name">Information–model risk lab</span><span class="toc-desc">An exact two-state example, and the line of (G, E₁ − E₀) values that one observed loss difference cannot separate.</span></button></li>
-        <li><button class="linkrow" data-goto="backtest"><span class="toc-name">Backtesting</span><span class="toc-desc">Coverage, independence and conditional calibration tests, with warnings for sparse breaches.</span></button></li>
-        <li><button class="linkrow" data-goto="docs"><span class="toc-name">Methods</span><span class="toc-desc">Scoring rules, inference, execution labels, model cards, provenance and limitations.</span></button></li>
-        <li><button class="linkrow" data-goto="evidence"><span class="toc-name">Research evidence</span><span class="toc-desc">Every component of the original research and how closely its re-execution matches the archive (local research mode).</span></button></li>
-      </ol>
-      <h3 class="subhead">Suggested reading paths</h3>
+      <h2 class="section-title" id="ov-result-title">Result on the demonstration data</h2>
+      <p id="ov-finding" class="ov-finding finding-text">Computing the primary comparison…</p>
+      <p class="note" id="ov-tested"></p>
+      <h3 class="eyebrow" style="margin-top:32px">Where to start</h3>
       <ul class="paths">
-        <li><b>Methodology review.</b> Methods, then the lab, then the contrast grid in Model comparison.</li>
-        <li><b>Risk review.</b> Risk dashboard and Backtesting, switching between the historical period and the holdout.</li>
-        <li><b>Technical assessment.</b> The reproduction record below, then Research evidence and the Methods page.</li>
+        <li><b>Reviewing the method?</b> Read Methods, then try the lab.</li>
+        <li><b>Assessing the risk models?</b> Open Risk forecasts, then Backtesting.</li>
+        <li><b>Assessing the engineering?</b> See Research evidence and the source code.</li>
       </ul>
     </section>
     <section>
-      <h2 class="section-title">This session</h2>
-      <dl class="facts" id="status-grid"></dl>
-      <h2 class="section-title">Reproduction record</h2>
-      <table class="data compact">
-        <caption>Status of the original research as reported by the local research engine at release. These counts are not recomputed in this session.</caption>
-        <tbody>
-          <tr><th scope="row">Research components catalogued</th><td class="num"><b>94</b></td></tr>
-          <tr class="sub"><th scope="row">Integrated in BeyondVIX and verified against the archive</th><td class="num">15</td></tr>
-          <tr class="sub"><th scope="row">Original code executable in the local engine</th><td class="num">69</td></tr>
-          <tr class="sub"><th scope="row">Archived output only</th><td class="num">3</td></tr>
-          <tr class="sub"><th scope="row">Superseded within the original research</th><td class="num">2</td></tr>
-          <tr class="sub"><th scope="row">Intentionally excluded (reason recorded)</th><td class="num">5</td></tr>
-          <tr><th scope="row">Engine re-executions completed</th><td class="num"><b>49 of 49</b></td></tr>
-          <tr class="sub"><th scope="row">Exact (relative difference ≤ 1e-9)</th><td class="num">22</td></tr>
-          <tr class="sub"><th scope="row">Numerical drift (same rows, keys and labels)</th><td class="num">27</td></tr>
-        </tbody>
-      </table>
-      <p class="note">Across all drift runs, one raw p-value decision at the 5% level changed, in a regularisation sensitivity comparing two near-identical fits. Its Holm-adjusted conclusion is unchanged.</p>
+      <h2 class="section-title">Explore</h2>
+      <ul class="explore">
+        <li><a href="#dashboard" data-goto="dashboard"><b>Risk forecasts</b><span>VaR and ES paths against realized returns, with breaches and scores.</span></a></li>
+        <li><a href="#comparison" data-goto="comparison"><b>Model comparison</b><span>Paired loss differences with HAC and bootstrap inference, Holm-adjusted across markets.</span></a></li>
+        <li><a href="#lab" data-goto="lab"><b>Decomposition lab</b><span>Set the model errors yourself and watch the balance between G, E₁ and E₀ move.</span></a></li>
+        <li><a href="#backtest" data-goto="backtest"><b>Backtesting</b><span>Coverage, independence and conditional calibration tests for one model.</span></a></li>
+        <li><a href="#evidence" data-goto="evidence"><b>Research evidence</b><span>How the original study was cataloged and re-executed.</span></a></li>
+        <li><a href="#docs" data-goto="docs"><b>Methods</b><span>Scoring rules, inference, model definitions and limitations.</span></a></li>
+      </ul>
     </section>
   </div>
 
-  <section>
-    <h2 class="section-title">How each number is produced</h2>
-    <table class="data labels-table">
-      <thead><tr><th>Kind</th><th>Label</th><th>Meaning</th></tr></thead>
-      <tbody>
-        <tr><td>Synthetic demonstration</td><td><span class="tag hyp">exact computation</span></td><td>Simulated world with a known data-generating process; closed-form or conditional expected scores. Never evidence about real markets.</td></tr>
-        <tr><td>Recomputed</td><td><span class="tag">rescoring</span> <span class="tag">new execution</span></td><td>Scores recomputed by BeyondVIX from saved forecasts without refitting, and inference run by BeyondVIX.</td></tr>
-        <tr><td>Archived</td><td><span class="tag arch">archived</span></td><td>Tables read verbatim from the original research outputs (local research mode only).</td></tr>
-        <tr><td>Reproduced</td><td><span class="tag">reproduced · new execution</span></td><td>Outputs of the original research code re-executed unmodified by the local engine, with a verdict and measured differences.</td></tr>
-      </tbody>
-    </table>
+  <h2 class="section-title">Where the numbers come from</h2>
+  <div class="record">
+    <section>
+      <table class="data labels-table">
+        <caption>Every number in the application carries one of these labels.</caption>
+        <thead><tr><th>Source</th><th>Label</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td>Exact</td><td><span class="tag hyp">exact computation</span></td><td>Closed-form results in the lab, and expected scores under the known synthetic process. Never evidence about real markets.</td></tr>
+          <tr><td>Recomputed</td><td><span class="tag">rescoring</span> <span class="tag">new execution</span></td><td>Scores recomputed from forecasts without refitting; tests and bootstraps run by BeyondVIX. Used for synthetic and research data alike.</td></tr>
+          <tr><td>Archived</td><td><span class="tag arch">archived</span></td><td>Values read verbatim from the original study’s outputs. Local research mode only.</td></tr>
+          <tr><td>Reproduced</td><td><span class="tag">reproduced · new execution</span></td><td>The original research code re-run without changes to its computations, compared with its archived output.</td></tr>
+        </tbody>
+      </table>
+      <h3 class="eyebrow" style="margin-top:28px">Data in use</h3>
+      <dl class="facts" id="status-grid"></dl>
+    </section>
+    <section>
+      <table class="data compact">
+        <caption>Reproduction record of the original study, as reported by the local research engine at release. Not recomputed here.</caption>
+        <tbody>
+          <tr><th scope="row">Research components cataloged</th><td class="num"><b>94</b></td></tr>
+          <tr class="sub"><th scope="row">Integrated in BeyondVIX and checked against the archive</th><td class="num">15</td></tr>
+          <tr class="sub"><th scope="row">Original code executable in the local engine</th><td class="num">69</td></tr>
+          <tr class="sub"><th scope="row">Archived output only</th><td class="num">3</td></tr>
+          <tr class="sub"><th scope="row">Superseded within the original study</th><td class="num">2</td></tr>
+          <tr class="sub"><th scope="row">Intentionally excluded, with a recorded reason</th><td class="num">5</td></tr>
+          <tr><th scope="row">Re-executions of original code completed</th><td class="num"><b>49 of 49</b></td></tr>
+          <tr class="sub"><th scope="row">Exact match (relative difference ≤ 10⁻⁹)</th><td class="num">22</td></tr>
+          <tr class="sub"><th scope="row">Numerical differences (same rows, keys and labels)</th><td class="num">27</td></tr>
+        </tbody>
+      </table>
+      <p class="note">Across the 27 runs with numerical differences, one unadjusted p-value crossed the 5% threshold, in a regularization sensitivity check comparing two nearly identical fits. Its Holm-adjusted conclusion is unchanged.</p>
+    </section>
+  </div>
+
+  <section class="about" id="about" aria-labelledby="about-title">
+    <div>
+      <h2 id="about-title">About this project</h2>
+      <p class="who"><b>Hamid Asadi</b>MSc Digital Transformation &amp; FinTech<br>University of Luxembourg</p>
+    </div>
+    <div>
+      <p>BeyondVIX builds on <em>Beyond the VIX</em>, an academic group study (Group 8, Financial Engineering, University of Luxembourg).
+        The application is an independent, AI-assisted software project: it implements the published scoring rules, tests and theory directly from the formulas,
+        and does not redistribute the group’s data, code or manuscript.</p>
+      <p>It is research and educational software, not a production, trading or regulatory risk system, and not investment advice.
+        It is not affiliated with or endorsed by the University of Luxembourg.
+        <a href="https://github.com/haasadiii/beyondvix" rel="noopener">Source code on GitHub</a>.</p>
+    </div>
   </section>
 </section>
 
-<!-- ============================== DASHBOARD ============================== -->
+<!-- ============================== RISK FORECASTS ============================== -->
 <section id="tab-dashboard" aria-labelledby="tabbtn-dashboard" class="panel" role="tabpanel" hidden>
   <header class="page-head">
-    <p class="kicker">Forecasts</p>
-    <h1>Risk dashboard</h1>
-    <p class="dek">One-day 5% VaR and ES forecasts against realised returns, for one market, period and date range, with each model scored on the dates all models share.</p>
+    <p class="kicker">Risk forecasts</p>
+    <h1>Forecasts against realized returns</h1>
+    <p class="dek">One-day 5% VaR and ES forecasts for a market and period, with each model scored on the dates all models share.</p>
   </header>
-  <section class="brief" aria-label="Summary">
-    <div><h2>What is tested</h2><p>How well each model's VaR and ES forecasts score against realised returns. FZ0 scores VaR and ES jointly; the pinball loss scores VaR alone. Lower is better for both.</p></div>
-    <div><h2>What the evidence shows</h2><p id="d-finding" class="finding-text">Loading…</p></div>
-    <div><h2>What it does not establish</h2><p>The ranking is descriptive. A lower mean score is not a significance test; use Model comparison for that. Coverage p-values are unadjusted, single-model diagnostics of VaR breaches only.</p></div>
-  </section>
   <div class="toolbar">
     <label>Market <select id="d-market"></select></label>
     <label>Period <select id="d-period"></select></label>
@@ -145,26 +168,30 @@
     <button id="d-export" class="btn">Export CSV</button>
   </div>
   <p class="period-note" id="d-period-note"></p>
-  <figure class="fig">
-    <figcaption><span class="fig-no">Figure 1</span> <span id="d-fig-title">VaR and ES forecasts against realised returns</span></figcaption>
-    <div id="d-chart" class="chart tall" role="img" aria-label="VaR and ES forecasts versus realised returns"></div>
-    <p class="fig-note">Daily log returns in percent (100 × log price ratio). VaR and ES are signed returns: a breach is a return below the VaR line. Solid lines show VaR, dotted lines ES, crosses the breaches of each model.</p>
+  <figure class="fig flush">
+    <figcaption><span class="fig-no">Figure 1</span> <span id="d-fig-title">VaR and ES forecasts against realized returns</span></figcaption>
+    <div id="d-chart" class="chart tall" role="img" aria-label="VaR and ES forecasts versus realized returns"></div>
+    <p class="fig-note">Daily log returns in percent. VaR and ES are signed returns, so a breach is a return below the VaR line. Solid lines are VaR, dotted lines ES, and crosses mark each model’s breaches.</p>
   </figure>
+  <section class="reading" aria-label="Reading">
+    <div class="result"><h2>Result</h2><p id="d-finding" class="finding-text">Loading…</p></div>
+    <div class="side">
+      <div><h2>Question</h2><p>How well do each model’s VaR and ES forecasts score against realized returns? FZ0 scores VaR and ES jointly; the pinball loss scores VaR alone. Lower is better for both.</p></div>
+      <div><h2>Limits</h2><p>The ranking is descriptive: a lower mean score is not a significance test. Coverage p-values are unadjusted single-model checks of VaR breaches only.</p></div>
+    </div>
+  </section>
   <div id="d-table" class="tablewrap"></div>
+  <nav class="next" aria-label="Next"><p class="eyebrow">Next</p><a href="#comparison" data-goto="comparison">Model comparison</a><span>Is the difference in scores statistically significant?</span></nav>
 </section>
 
 <!-- ============================== COMPARISON ============================== -->
 <section id="tab-comparison" aria-labelledby="tabbtn-comparison" class="panel" role="tabpanel" hidden>
   <header class="page-head">
-    <p class="kicker">Inference</p>
-    <h1>Model comparison</h1>
-    <p class="dek">A paired test of two models on the FZ0 score. The daily loss difference d<sub>t</sub> = FZ0(A) − FZ0(B) is tested for a zero mean with a Bartlett HAC t-test and a circular moving-block bootstrap.</p>
+    <p class="kicker">Model comparison</p>
+    <h1>Is one model’s loss reliably lower?</h1>
+    <p class="dek">A paired test on the daily FZ0 loss difference d<sub>t</sub> = FZ0(A) − FZ0(B). Negative values favor model A.
+      The mean is tested against zero with a HAC t-test and a circular block bootstrap.</p>
   </header>
-  <section class="brief" aria-label="Summary">
-    <div><h2>What is tested</h2><p id="c-tested">H₀: E[FZ0(A) − FZ0(B)] = 0 on the selected market and period. Negative values favour model A.</p></div>
-    <div><h2>What the evidence shows</h2><p id="c-finding" class="finding-text">Loading…</p></div>
-    <div><h2>What it does not establish</h2><p>This single p-value is unadjusted; Holm-adjusted results are in Table 2. Bootstrapping fixed realised losses does not recreate parameter-estimation uncertainty. Pairs and date windows chosen interactively are exploratory.</p></div>
-  </section>
   <div class="toolbar">
     <label>Model A <select id="c-a"></select></label>
     <label>Model B <select id="c-b"></select></label>
@@ -172,78 +199,84 @@
     <label>Period <select id="c-period"></select></label>
     <label>Block length <input type="number" id="c-block" min="1" max="60" value="10"></label>
     <label>Bootstrap draws <select id="c-draws"><option>999</option><option selected>3999</option></select></label>
-    <button id="c-primary" class="btn">Use primary pair</button>
+    <button id="c-primary" class="btn">Reset to primary pair</button>
   </div>
+  <section class="reading" aria-label="Reading">
+    <div class="result"><h2>Result</h2><p id="c-finding" class="finding-text">Loading…</p></div>
+    <div class="side">
+      <div><h2>Question</h2><p id="c-tested">H₀: E[FZ0(A) − FZ0(B)] = 0 for the selected market and period.</p></div>
+      <div><h2>Limits</h2><p>This p-value is unadjusted; Table 2 gives Holm-adjusted results. Resampling realized losses does not capture parameter-estimation error. Pairs and dates chosen here are exploratory.</p></div>
+    </div>
+  </section>
   <div class="statline" id="c-kpis"></div>
   <figure class="fig">
-    <figcaption><span class="fig-no">Figure 2</span> <span id="c-cum-title">Cumulative loss difference</span></figcaption>
-    <div id="c-cum" class="chart" role="img" aria-label="Cumulative loss difference"></div>
-    <p class="fig-note">A falling line means A is accumulating lower losses than B. Long flat stretches with sudden steps indicate that a few tail days drive the result.</p>
-  </figure>
-  <figure class="fig">
-    <figcaption><span class="fig-no">Figure 3</span> Mean FZ0 difference (A − B) with 95% bootstrap interval, every period and market</figcaption>
+    <figcaption><span class="fig-no">Figure 2</span> <span>Mean FZ0 difference (A − B) with 95% bootstrap interval, by market and period</span></figcaption>
     <div id="c-grid-chart" class="chart" role="img" aria-label="Contrast intervals by period and market"></div>
+    <p class="fig-note">Filled markers: Holm-adjusted bootstrap p &lt; 0.05 across markets within a period; hollow markers: not significant. The intervals are unadjusted, so an interval can exclude zero while the marker stays hollow. An interval that includes zero is not evidence that the models are equally good.</p>
   </figure>
-  <h2 class="table-title"><span class="fig-no">Table 2</span> Contrast grid: every period and market <span class="tag">new execution</span></h2>
+  <h2 class="table-title"><span class="fig-no">Table 2</span> All markets and periods <span class="tag">new execution</span></h2>
   <div id="c-grid" class="tablewrap"></div>
   <div id="c-archived"></div>
+  <figure class="fig">
+    <figcaption><span class="fig-no">Figure 3</span> <span id="c-cum-title">Cumulative loss difference</span></figcaption>
+    <div id="c-cum" class="chart" role="img" aria-label="Cumulative loss difference"></div>
+    <p class="fig-note">A falling line means model A is accumulating lower losses. Flat stretches broken by sudden steps show that a few tail days drive the result.</p>
+  </figure>
   <details class="more">
-    <summary>Robustness: alternative scores in the FZ family <span class="tag">new execution</span></summary>
-    <p class="note">Every member of the family G₂(e) = (−e)<sup>−p</sup> is strictly consistent for (VaR, ES). Rankings can differ between members, and score levels are not comparable across shapes; only the sign and significance of the difference are.</p>
+    <summary>Robustness: other scoring functions in the FZ family <span class="tag">new execution</span></summary>
+    <p class="note">Every member of the family G₂(e) = (−e)<sup>−p</sup> (with p &gt; 0; shown for p = 0.5, 1 and 1.5) is strictly consistent for (VaR, ES). Rankings can differ between members, and score levels are not comparable across them; only the sign and significance of the difference are.</p>
     <div id="c-alt" class="tablewrap"></div>
   </details>
   <details class="more">
-    <summary>Combination diagnostics: one-sided, local <span class="tag">new execution</span></summary>
-    <p class="note">Each row asks whether moving one forecast part of the way towards the other lowers its FZ0 loss. These are diagnostics, not the formal encompassing test, which runs only in the local research engine.</p>
+    <summary>Forecast-combination diagnostics (one-sided, local) <span class="tag">new execution</span></summary>
+    <p class="note">Each row asks whether moving one forecast toward the other, by a small step (directional test) or a fixed share (blend), lowers its expected FZ0 loss. These are diagnostics, not the formal encompassing test, which runs only in the local research engine.</p>
     <div id="c-comb" class="tablewrap"></div>
   </details>
   <section class="limits">
     <h2>Methodological notes</h2>
     <ul id="c-caveats"></ul>
   </section>
+  <nav class="next" aria-label="Next"><p class="eyebrow">Next</p><a href="#lab" data-goto="lab">Decomposition lab</a><span>Why a better-informed model can still lose.</span></nav>
 </section>
 
 <!-- ============================== LAB ============================== -->
 <section id="tab-lab" aria-labelledby="tabbtn-lab" class="panel" role="tabpanel" hidden>
   <header class="page-head">
-    <p class="kicker">Theory</p>
-    <h1>Information–model risk lab</h1>
-    <p class="dek">Why a forecaster with more information can still lose, and why observed losses cannot tell you which effect dominates.</p>
+    <p class="kicker">Decomposition lab</p>
+    <h1>The risk balance</h1>
+    <p class="dek">Information gain pulls the expected loss difference down and the better-informed forecaster’s own model risk pushes it up; the baseline’s model risk also pulls it down.
+      Set each forecaster’s error and see which side wins. Part 2 shows why real data cannot tell the two forces apart.</p>
   </header>
-  <section class="brief" aria-label="Summary">
-    <div><h2>What is tested</h2><p>How the expected loss difference ΔR splits into an information gain G and the excess risks E₁ and E₀ of the two fitted methods: first in an exact example, then against observed loss differences.</p></div>
-    <div><h2>What the evidence shows</h2><p id="lab-finding" class="finding-text">Loading…</p></div>
-    <div><h2>What it does not establish</h2><p>Part 1 is hypothetical. With real data G and E cannot be separated: one observed ΔR̂ is consistent with a whole line of (G, E₁ − E₀) values. Only the synthetic world can show where the truth lies on that line.</p></div>
-  </section>
 
-  <section class="part">
-    <h2 class="part-title"><span class="part-no">1</span> An exact two-state world <span class="tag hyp">hypothetical</span></h2>
-    <p class="part-dek">Returns are N(0, σ²), where σ is either low or high. The baseline forecaster does not observe the state (information set I₀); the rich forecaster does (I₁).
-      Each fitted method scales its own ideal forecast by a distortion factor. A factor of 1 means the fitted forecast is the oracle.</p>
-    <div class="lab-grid">
-      <div>
+  <section class="part" style="margin-top:20px">
+    <h2 class="part-title"><span class="part-no">1</span> A two-regime example, computed exactly <span class="tag hyp">hypothetical</span></h2>
+    <p class="part-dek">Returns are normal with a volatility that is either calm or stressed. The better-informed forecaster observes the regime (information set I₁);
+      the baseline does not (I₀). Each fitted forecaster multiplies the magnitude of its own oracle VaR by k<sub>q</sub> and of its ES by k<sub>s</sub>: 1 reproduces the oracle, 1.5 makes the forecast 50% larger (too conservative), and values below 1 understate risk.</p>
+    <div class="instrument">
+      <div class="controls">
         <div class="sliders" id="lab-sliders"></div>
       </div>
-      <div>
-        <div class="statline four" id="lab-kpis"></div>
-        <figure class="fig flush">
-          <figcaption><span class="fig-no">Figure 4</span> Expected FZ0 accounting: ΔR = −G + E₁ − E₀ (negative favours the rich method)</figcaption>
-          <div id="lab-bars" class="chart" role="img" aria-label="Decomposition bars"></div>
+      <div class="readout">
+        <div class="statline" id="lab-kpis"></div>
+        <figure class="fig flush balance">
+          <figcaption><span class="fig-no">Figure 4</span> <span>Expected FZ0 loss, decomposed: ΔR = −G + E₁ − E₀</span></figcaption>
+          <div id="lab-bars" role="img" aria-label="Decomposition of the expected loss difference"></div>
         </figure>
         <p id="lab-verdict" class="verdict"></p>
+        <p id="lab-finding" class="note finding-text"></p>
       </div>
     </div>
   </section>
 
   <section class="part">
-    <h2 class="part-title"><span class="part-no">2</span> Why data cannot separate G from E</h2>
-    <p class="part-dek">An observed mean loss difference ΔR̂ fixes only E₁ − E₀ − G. Every point on the line below fits the data equally well.
-      In the shaded region the rich method wins (E₁ − E₀ &lt; G).</p>
+    <h2 class="part-title"><span class="part-no">2</span> Why observed losses cannot separate G from E₁ − E₀</h2>
+    <p class="part-dek">An observed mean loss difference ΔR̂ estimates only E₁ − E₀ − G, with sampling error (dotted lines: 95% interval). Every point on the solid line fits the data equally well.
+      In the shaded region the better-informed model wins (E₁ − E₀ &lt; G).</p>
     <div class="toolbar slim">
       <label>Market <select id="lab-market"></select></label>
       <label>Period <select id="lab-period"></select></label>
     </div>
-    <figure class="fig">
+    <figure class="fig flush">
       <figcaption><span class="fig-no">Figure 5</span> <span id="lab-ident-title">Identification diagram</span></figcaption>
       <div id="lab-ident" class="chart" role="img" aria-label="Identification diagram"></div>
       <p class="fig-note" id="lab-ident-note"></p>
@@ -251,49 +284,52 @@
   </section>
 
   <section class="part">
-    <h2 class="part-title"><span class="part-no">3</span> Observed loss differences: historical period and holdout</h2>
-    <figure class="fig">
-      <figcaption><span class="fig-no">Figure 6</span> Mean FZ0 difference of the primary pair with 95% bootstrap interval</figcaption>
-      <div id="lab-reversal" class="chart" role="img" aria-label="Historical vs holdout contrasts"></div>
+    <h2 class="part-title"><span class="part-no">3</span> Observed differences in the historical period and the holdout</h2>
+    <figure class="fig flush">
+      <figcaption><span class="fig-no">Figure 6</span> <span>Mean FZ0 difference of the primary pair, with 95% bootstrap interval</span></figcaption>
+      <div id="lab-reversal" class="chart short" role="img" aria-label="Historical and holdout contrasts"></div>
       <p class="fig-note" id="lab-reversal-note"></p>
     </figure>
   </section>
+  <nav class="next" aria-label="Next"><p class="eyebrow">Next</p><a href="#backtest" data-goto="backtest">Backtesting</a><span>Are the forecasts calibrated on their own terms?</span></nav>
 </section>
 
-<!-- ============================== BACKTEST ============================== -->
+<!-- ============================== BACKTESTING ============================== -->
 <section id="tab-backtest" aria-labelledby="tabbtn-backtest" class="panel" role="tabpanel" hidden>
   <header class="page-head">
-    <p class="kicker">Calibration</p>
-    <h1>Backtesting</h1>
-    <p class="dek">Coverage and calibration tests for one model's forecasts. Most tests use VaR breaches only; the DES test and the severity ratio also involve ES.</p>
+    <p class="kicker">Backtesting</p>
+    <h1>Are the forecasts calibrated?</h1>
+    <p class="dek">Coverage, independence and conditional calibration (dynamic quantile, DQ, and DES) tests for a single model. Most tests use VaR breaches only; the dynamic ES (DES) test and the severity ratio also involve ES.</p>
   </header>
-  <section class="brief" aria-label="Summary">
-    <div><h2>What is tested</h2><p id="b-tested">Whether VaR breaches occur at the nominal 5% rate and independently over time, and whether VaR and ES are conditionally calibrated.</p></div>
-    <div><h2>What the evidence shows</h2><p id="b-finding" class="finding-text">Loading…</p></div>
-    <div><h2>What it does not establish</h2><p>Non-rejection does not establish correct calibration, particularly with few breaches. Each p-value is unadjusted. Kupiec and Christoffersen tests say nothing about ES.</p></div>
-  </section>
   <div class="toolbar">
     <label>Model <select id="b-model"></select></label>
     <label>Market <select id="b-market"></select></label>
     <label>Period <select id="b-period"></select></label>
     <label>Rolling window (days) <input type="number" id="b-window" min="20" max="500" value="60"></label>
   </div>
+  <section class="reading" aria-label="Reading">
+    <div class="result"><h2>Result</h2><p id="b-finding" class="finding-text">Loading…</p></div>
+    <div class="side">
+      <div><h2>Question</h2><p id="b-tested">Do VaR breaches occur at the nominal 5% rate and independently over time, and are VaR and ES conditionally calibrated?</p></div>
+      <div><h2>Limits</h2><p>Failing to reject does not establish correct calibration, especially with few breaches. Each p-value is unadjusted. The Kupiec and Christoffersen tests say nothing about ES.</p></div>
+    </div>
+  </section>
   <div id="b-warn"></div>
-  <h2 class="table-title"><span class="fig-no">Table 3</span> Coverage and calibration tests <span class="tag">new execution</span></h2>
+  <h2 class="table-title"><span class="fig-no">Table 3</span> Backtests, grouped by what they test <span class="tag">new execution</span></h2>
   <div id="b-tests" class="tablewrap"></div>
   <figure class="fig">
-    <figcaption><span class="fig-no">Figure 7</span> <span id="b-hits-title">Breaches and rolling hit rate</span></figcaption>
-    <div id="b-hits" class="chart" role="img" aria-label="Hit sequence and rolling hit rate"></div>
-    <p class="fig-note">Ticks along the baseline mark breach days. The dashed line is the 5% target.</p>
+    <figcaption><span class="fig-no">Figure 7</span> <span id="b-hits-title">Breaches and rolling breach rate</span></figcaption>
+    <div id="b-hits" class="chart short" role="img" aria-label="Breach days and rolling breach rate"></div>
+    <p class="fig-note">Ticks along the zero line mark breach days. The dashed line is the 5% target.</p>
   </figure>
   <div class="cols">
     <figure class="fig">
-      <figcaption><span class="fig-no">Figure 8</span> Breach severity: realised return against the ES forecast on breach days</figcaption>
+      <figcaption><span class="fig-no">Figure 8</span> <span>Breach severity: realized return against the ES forecast</span></figcaption>
       <div id="b-sev" class="chart square" role="img" aria-label="Breach severity versus ES"></div>
-      <p class="fig-note">Points below the diagonal are losses worse than the ES forecast.</p>
+      <p class="fig-note">Points below the diagonal are losses larger than the ES forecast.</p>
     </figure>
     <section>
-      <h2 class="table-title"><span class="fig-no">Table 4</span> Descriptive tail statistics</h2>
+      <h2 class="table-title"><span class="fig-no">Table 4</span> Tail statistics (descriptive)</h2>
       <div id="b-desc" class="tablewrap"></div>
       <section class="limits">
         <h2>Methodological notes</h2>
@@ -301,118 +337,53 @@
       </section>
     </section>
   </div>
+  <nav class="next" aria-label="Next"><p class="eyebrow">Next</p><a href="#evidence" data-goto="evidence">Research evidence</a><span>How the original study was reproduced.</span></nav>
 </section>
 
-<!-- ============================== DOCS ============================== -->
-<section id="tab-docs" aria-labelledby="tabbtn-docs" class="panel" role="tabpanel" hidden>
-  <header class="page-head">
-    <p class="kicker">Documentation</p>
-    <h1>Methods</h1>
-    <p class="dek">Scoring rules, inference, the labels attached to every number, model definitions, provenance and limitations.</p>
-  </header>
-  <div class="doc-layout">
-    <nav class="doc-toc" aria-label="On this page">
-      <p class="doc-toc-title">On this page</p>
-      <ol>
-        <li><a href="#m-scoring">Scoring and conventions</a></li>
-        <li><a href="#m-theory">Information and model risk</a></li>
-        <li><a href="#m-inference">Inference</a></li>
-        <li><a href="#m-labels">Execution labels</a></li>
-        <li><a href="#m-repro">Original research and reproduction</a></li>
-        <li><a href="#m-models">Model cards</a></li>
-        <li><a href="#m-prov">Provenance and run metadata</a></li>
-        <li><a href="#m-limits">Limitations</a></li>
-        <li><a href="#m-credit">Credit</a></li>
-      </ol>
-    </nav>
-    <article class="prose">
-      <h2 id="m-scoring">Scoring and conventions</h2>
-      <p>Returns y are daily log returns in percentage points. VaR q and ES e are signed lower-tail forecasts with e ≤ q &lt; 0, and the tail probability is α = 0.05. A breach (hit) is a return strictly below VaR.</p>
-      <pre>FZ0(y, q, e)  = (q − y)₊ / (−α e) + q/e + log(−e) − 1
-pinball(y, q) = (α − 1{y &lt; q}) (y − q)
-hit           = 1{y &lt; q}</pre>
-      <p>Lower scores are better. FZ0 (Patton, Ziegel and Chen, 2019) is strictly consistent for the pair (VaR, ES). Its level shifts by log c when y, q and e are all rescaled by c, so BeyondVIX reports <em>signed paired differences</em>, never percentage improvements.</p>
-
-      <h2 id="m-theory">Information and model risk</h2>
-      <p>Take nested information sets I₀ ⊆ I₁, with oracle forecasts a<sub>j</sub>* and fitted forecasts â<sub>j</sub>. Define
-        G = E[S(a₀*) − S(a₁*)] ≥ 0 and E<sub>j</sub> = E[S(â<sub>j</sub>) − S(a<sub>j</sub>*)] ≥ 0. Adding and subtracting the oracle scores gives ΔR = −G + E₁ − E₀ exactly.</p>
-      <p>Paired losses identify ΔR, but not G, E₁ or E₀ separately. The synthetic world can show the three terms only because its data-generating process is known.</p>
-      <p>For FZ0 there is an exact regret identity: R(q, −s) − R(q*, −s*) = D(q)/s + [s*/s − 1 + log(s/s*)], where D(q) = ∫<sub>q*</sub><sup>q</sup>[F(u)/α − 1] du ≥ 0.</p>
-
-      <h2 id="m-inference">Inference</h2>
-      <ul>
-        <li>Bartlett (Newey–West) HAC t-test of the mean loss difference, 10 lags by default.</li>
-        <li>Circular moving-block bootstrap: 3,999 draws, block length 10 and a fixed seed. It yields percentile intervals and centred p-values.</li>
-        <li>Holm adjustment across the markets within each period. Each period is a separate family.</li>
-        <li>Kupiec unconditional coverage and Christoffersen independence and conditional coverage tests, on VaR breaches only.</li>
-        <li>Patton–Ziegel–Chen DQ and DES conditional calibration regressions, and an exact binomial test with a Clopper–Pearson interval.</li>
-      </ul>
-      <p>All of these are labelled <em>new execution</em>. Archived results from the original study appear beside them, labelled <em>archived</em>, and the two are never combined.</p>
-
-      <h2 id="m-labels">Execution labels</h2>
-      <table class="data">
-        <tbody>
-          <tr><td><span class="tag">rescoring</span></td><td>Scores recomputed from saved forecasts, without refitting.</td></tr>
-          <tr><td><span class="tag">new execution</span></td><td>Inference run by BeyondVIX: bootstrap, HAC and coverage tests.</td></tr>
-          <tr><td><span class="tag arch">archived</span></td><td>Values read verbatim from archived research outputs.</td></tr>
-          <tr><td><span class="tag hyp">exact computation</span></td><td>Closed form under a fully specified hypothetical or synthetic process.</td></tr>
-          <tr><td><span class="tag">reproduced · new execution</span></td><td>Output of the original research code, re-executed unmodified by the local research engine (see Research evidence).</td></tr>
-        </tbody>
-      </table>
-
-      <h2 id="m-repro">Original research and reproduction</h2>
-      <p>The original Python and R research code was not rewritten into simplified simulations. A local research engine, kept outside the public repository, re-executes it unmodified in the original pinned environments and compares every output table with the archived original.</p>
-      <ul>
-        <li><strong>94</strong> research components are catalogued: 15 integrated in BeyondVIX, 69 executable as original code, 3 archived only, 2 superseded and 5 intentionally excluded, each with a recorded reason.</li>
-        <li><strong>49 of 49</strong> engine re-executions completed. 22 are <em>exact</em> (relative difference ≤ 1e-9). 27 show <em>numerical drift</em>: the same rows, keys and labels, with slightly different values from optimiser and platform paths. None is incomplete.</li>
-        <li>Every drift run has a reviewed note and an automatic check for changed decisions at the 5% level. Exactly one raw p-value decision changed, in a regularisation sensitivity comparing two near-identical fits. Its Holm-adjusted conclusion is unchanged, and the case is shown openly.</li>
-        <li>Failed or invalid inference in the original research is reproduced as failed and flagged. It is never used as evidence.</li>
-      </ul>
-      <p class="note">Per-component details (method, sources, archived outputs, reproduction verdict and measured differences) are in Research evidence, in local research mode.</p>
-
-      <h2 id="m-models">Model cards</h2>
-      <div id="docs-models"></div>
-
-      <h2 id="m-prov">Provenance and run metadata</h2>
-      <div id="docs-evidence"></div>
-      <button id="docs-verify" class="btn" hidden>Verify archive manifest (local)</button>
-      <div id="docs-verify-out"></div>
-
-      <h2 id="m-limits">Limitations</h2>
-      <ul>
-        <li>This is research and educational software. It is not a validated production, trading or regulatory risk engine, and it is not investment advice.</li>
-        <li>The 2026 holdout is <strong>retrospective</strong>. Rules were frozen before scoring, but prices had already been realised, and some implied-volatility inputs are published after the equity close. It is not a prospective track record.</li>
-        <li>A lower mean FZ0 does not prove statistical superiority. Non-rejection does not prove equal predictive ability or correct calibration.</li>
-        <li>Bootstrapping fixed realised losses does not recreate parameter estimation. HAC lags and block lengths are sensitivity conventions, not proofs of validity.</li>
-        <li>The application itself has no misspecification-robust (encompassing) test. The official R encompassing and ESR tests run only in the local research engine; their archived and reproduced outputs are shown.</li>
-        <li>GJR-FHS is a post-holdout benchmark and is not part of the frozen core selection.</li>
-        <li>Synthetic data are simulated. They are never evidence about real markets.</li>
-      </ul>
-
-      <h2 id="m-credit">Credit</h2>
-      <p>The underlying study, <em>Beyond the VIX</em>, is academic group work (Group 8, Financial Engineering, University of Luxembourg).
-        This application is a subsequent, independent software development. It implements the published methods itself and does not redistribute the group's data, code or manuscript.</p>
-    </article>
-  </div>
-</section>
-
-<!-- ============================== EVIDENCE ============================== -->
+<!-- ============================== RESEARCH EVIDENCE ============================== -->
 <section id="tab-evidence" aria-labelledby="tabbtn-evidence" class="panel" role="tabpanel" hidden>
   <header class="page-head">
-    <p class="kicker">Reproducibility</p>
-    <h1>Research evidence</h1>
-    <p class="dek">Every component of the original research: its method and source files, its archived outputs, and whether the original code was re-executed and how closely it reproduced the archive.</p>
+    <p class="kicker">Research evidence</p>
+    <h1>Does the original code reproduce its results?</h1>
+    <p class="dek">Each component of the original study: its method and sources, its archived outputs, and whether re-running the original code reproduced them.</p>
   </header>
-  <section class="brief" aria-label="Summary">
-    <div><h2>What is tested</h2><p>Whether the original research code, re-executed unmodified in its pinned environment, reproduces the archived output table by table.</p></div>
-    <div><h2>What the evidence shows</h2><p id="ev-finding" class="finding-text">At release the local engine reported 49 of 49 re-executions completed: 22 exact and 27 with numerical drift. One raw p-value decision at 5% changed; its Holm-adjusted conclusion did not.</p></div>
-    <div><h2>What it does not establish</h2><p>Reproduction shows that the code produces the same output, not that the method is correct. Exploratory, post-holdout, sensitivity and failed-inference components are flagged and are not primary evidence.</p></div>
+  <section class="reading" aria-label="Reading">
+    <div class="result"><h2>Result</h2><p id="ev-finding" class="finding-text">At release, the local research engine completed 49 of 49 re-executions: 22 matched the archive exactly and 27 matched with small numerical differences. One unadjusted p-value crossed the 5% threshold; its Holm-adjusted conclusion did not change.</p></div>
+    <div class="side">
+      <div><h2>Question</h2><p>Does the original research code, re-run in its pinned environment without changes to its computations, produce the archived output table by table?</p></div>
+      <div><h2>Limits</h2><p>Reproduction shows that the code yields the same or numerically close output, not that the method is right. Exploratory, post-holdout, sensitivity and failed-inference components are flagged and are not primary evidence.</p></div>
+    </div>
+  </section>
+  <section class="record" aria-label="Release record">
+    <div>
+        <table class="data compact">
+        <caption>Reproduction record of the original study, as reported by the local research engine at release. Not recomputed here.</caption>
+        <tbody>
+          <tr><th scope="row">Research components cataloged</th><td class="num"><b>94</b></td></tr>
+          <tr class="sub"><th scope="row">Integrated in BeyondVIX and checked against the archive</th><td class="num">15</td></tr>
+          <tr class="sub"><th scope="row">Original code executable in the local engine</th><td class="num">69</td></tr>
+          <tr class="sub"><th scope="row">Archived output only</th><td class="num">3</td></tr>
+          <tr class="sub"><th scope="row">Superseded within the original study</th><td class="num">2</td></tr>
+          <tr class="sub"><th scope="row">Intentionally excluded, with a recorded reason</th><td class="num">5</td></tr>
+          <tr><th scope="row">Re-executions of original code completed</th><td class="num"><b>49 of 49</b></td></tr>
+          <tr class="sub"><th scope="row">Exact match (relative difference ≤ 10⁻⁹)</th><td class="num">22</td></tr>
+          <tr class="sub"><th scope="row">Numerical differences (same rows, keys and labels)</th><td class="num">27</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <h2 class="eyebrow">How to read the record</h2>
+      <p class="note">A <b>component</b> is one analysis of the original study, such as a backtest, a bootstrap comparison or a sensitivity check.
+        <b>Integrated</b> components are implemented in BeyondVIX itself; <b>executable</b> ones run as original code in the local engine.
+        A <b>re-execution</b> re-runs the unmodified original code and compares every output table with the archive.</p>
+      <p class="note">The counts are the record reported at release. This page does not recompute them, and the public demonstration contains no research data.</p>
+    </div>
   </section>
   <div id="ev-unavailable" class="notice" hidden></div>
   <div id="ev-body" hidden>
     <div class="statline" id="ev-kpis"></div>
     <section class="findings" aria-label="Key findings">
-      <h2 class="table-title">Key findings <span class="tag arch">archived research results</span></h2>
+      <h2 class="table-title">Key findings of the original study <span class="tag arch">archived</span></h2>
       <p class="note">Every number below is read from the archived research outputs when the catalog is built. Select a component to see its sources and reproduction status.</p>
       <div id="ev-findings" class="findgrid"></div>
     </section>
@@ -430,13 +401,125 @@ hit           = 1{y &lt; q}</pre>
     <div id="ev-table" class="tablewrap"></div>
     <details class="more"><summary>Legend: coverage levels, flags and verdicts</summary><div id="ev-legend"></div></details>
   </div>
+  <nav class="next" aria-label="Next"><p class="eyebrow">Next</p><a href="#docs" data-goto="docs">Methods</a><span>Definitions, inference and limitations in full.</span></nav>
+</section>
+
+<!-- ============================== METHODS ============================== -->
+<section id="tab-docs" aria-labelledby="tabbtn-docs" class="panel" role="tabpanel" hidden>
+  <header class="page-head">
+    <p class="kicker">Methods</p>
+    <h1>Methods and definitions</h1>
+    <p class="dek">Scoring rules, the decomposition, inference, the labels attached to every number, model definitions, provenance and limitations.</p>
+  </header>
+  <div class="doc-layout">
+    <nav class="doc-toc" aria-label="On this page">
+      <ol>
+        <li><a href="#m-scoring">Scoring and conventions</a></li>
+        <li><a href="#m-theory">Information and model risk</a></li>
+        <li><a href="#m-inference">Inference</a></li>
+        <li><a href="#m-labels">Execution labels</a></li>
+        <li><a href="#m-repro">Reproduction of the original study</a></li>
+        <li><a href="#m-models">Models</a></li>
+        <li><a href="#m-prov">Provenance and run metadata</a></li>
+        <li><a href="#m-limits">Limitations</a></li>
+        <li><a href="#m-credit">Credit</a></li>
+      </ol>
+    </nav>
+    <article class="prose">
+      <h2 id="m-scoring">Scoring and conventions</h2>
+      <p>Returns y are daily log returns in percent. VaR q and ES e are signed lower-tail forecasts with e ≤ q &lt; 0, at tail probability α = 0.05. A breach (or hit) is a return strictly below VaR.</p>
+      <dl class="formulas">
+        <div><dt>FZ0 loss</dt><dd>FZ0(y, q, e) = (q − y)₊ / (−α e) + q / e + log(−e) − 1</dd></div>
+        <div><dt>Pinball loss</dt><dd>(α − 1{y &lt; q}) (y − q)</dd></div>
+        <div><dt>Breach</dt><dd>hit = 1{y &lt; q}</dd></div>
+      </dl>
+      <p>The exact binomial test counts y ≤ q, following the archived computation; this differs from y &lt; q only if a return equals VaR exactly.</p>
+      <p>Lower scores are better. FZ0 (Patton, Ziegel and Chen, 2019) is strictly consistent for the pair (VaR, ES): in expectation, the true VaR and ES achieve the lowest score.
+        Its level shifts by log c when y, q and e are all rescaled by c, so BeyondVIX reports <em>signed paired differences</em>, never percentage improvements.</p>
+
+      <h2 id="m-theory">Information and model risk</h2>
+      <p>Take nested information sets I₀ ⊆ I₁, with oracle forecasts a<sub>j</sub>* (the best forecast given I<sub>j</sub>) and fitted forecasts â<sub>j</sub>. Define</p>
+      <dl class="formulas">
+        <div><dt>Information gain</dt><dd>G = E[S(a₀*) − S(a₁*)] ≥ 0</dd></div>
+        <div><dt>Model risk</dt><dd>E<sub>j</sub> = E[S(â<sub>j</sub>) − S(a<sub>j</sub>*)] ≥ 0</dd></div>
+        <div><dt>Identity</dt><dd>ΔR = E[S(â₁) − S(â₀)] = −G + E₁ − E₀</dd></div>
+      </dl>
+      <p>The identity follows by adding and subtracting the oracle scores, so it holds exactly. More information guarantees G ≥ 0, but says nothing about E₁: a fitted model that uses more information can lose if its additional model risk exceeds the gain.</p>
+      <p>Paired losses identify ΔR but not G, E₁ or E₀ separately. The synthetic data can show the three terms only because their data-generating process is known.</p>
+      <p>For FZ0 there is an exact regret identity: R(q, −s) − R(q*, −s*) = D(q)/s + [s*/s − 1 + log(s/s*)], where D(q) = ∫<sub>q*</sub><sup>q</sup>[F(u)/α − 1] du ≥ 0.</p>
+
+      <h2 id="m-inference">Inference</h2>
+      <ul>
+        <li>HAC t-test of the mean loss difference with a Bartlett (Newey–West) kernel, 10 lags by default. HAC means heteroskedasticity- and autocorrelation-consistent.</li>
+        <li>Circular moving-block bootstrap: 3,999 draws by default (999 on the Overview and in the lab), block length 10 and a fixed seed. It gives percentile intervals and centered p-values.</li>
+        <li>Holm adjustment across the markets within each period. Each period is a separate family.</li>
+        <li>Kupiec unconditional coverage test and Christoffersen independence and conditional coverage tests, on VaR breaches only.</li>
+        <li>Dynamic quantile (DQ, after Engle and Manganelli, 2004) and dynamic ES (DES) conditional calibration regressions as in Patton, Ziegel and Chen (2019), and an exact binomial test with a Clopper–Pearson interval.</li>
+      </ul>
+      <p>All of these are labeled <em>new execution</em>. Archived results of the original study appear beside them, labeled <em>archived</em>, and the two are never combined.</p>
+
+      <h2 id="m-labels">Execution labels</h2>
+      <table class="data">
+        <tbody>
+          <tr><td><span class="tag">rescoring</span></td><td>Scores recomputed from saved forecasts, without refitting.</td></tr>
+          <tr><td><span class="tag">new execution</span></td><td>Inference run by BeyondVIX: bootstrap, HAC and coverage tests.</td></tr>
+          <tr><td><span class="tag arch">archived</span></td><td>Values read verbatim from the original study’s outputs.</td></tr>
+          <tr><td><span class="tag hyp">exact computation</span></td><td>Closed-form results under a fully specified hypothetical or synthetic process.</td></tr>
+          <tr><td><span class="tag">reproduced · new execution</span></td><td>Output of the original research code, re-run unmodified by the local research engine.</td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="m-repro">Reproduction of the original study</h2>
+      <p>A local research engine, kept outside the public repository, re-runs the original Python and R research code in its original pinned environments, without changes to its computations (recorded path-only patches excepted), and compares every output table with the archived original.</p>
+      <ul>
+        <li><strong>94</strong> research components are cataloged: 15 integrated in BeyondVIX, 69 executable as original code, 3 available as archived output only, 2 superseded and 5 intentionally excluded, each with a recorded reason.</li>
+        <li><strong>49 of 49</strong> re-executions completed. 22 match exactly (relative difference ≤ 10⁻⁹). 27 show numerical differences: the same rows, keys and labels, with numerical differences attributed to optimizer and platform paths (per-run maxima are in Research evidence). None is incomplete.</li>
+        <li>Every run with numerical differences has a reviewed note and an automatic check for changed decisions at the 5% level. Exactly one unadjusted p-value decision changed, in a regularization sensitivity check comparing two nearly identical fits. Its Holm-adjusted conclusion is unchanged.</li>
+        <li>Failed or invalid inference in the original study is reproduced as failed and flagged. It is never used as evidence.</li>
+      </ul>
+      <p class="note">These counts are the release record of the local engine; this application does not recompute them. Component-level details are in Research evidence, in local research mode.</p>
+
+      <h2 id="m-models">Models</h2>
+      <div id="docs-models"></div>
+
+      <h2 id="m-prov">Provenance and run metadata</h2>
+      <div id="docs-evidence"></div>
+      <button id="docs-verify" class="btn" hidden>Verify the archive manifest (local)</button>
+      <div id="docs-verify-out"></div>
+
+      <h2 id="m-limits">Limitations</h2>
+      <ul>
+        <li>This is research and educational software. It is not a validated production, trading or regulatory risk system, and it is not investment advice.</li>
+        <li>The 2026 holdout is <strong>retrospective</strong>. Rules were frozen before scoring, but prices had already been realized, and some implied-volatility inputs are published after the equity close. It is not a prospective track record.</li>
+        <li>A lower mean FZ0 does not prove statistical superiority. Failing to reject does not prove equal predictive ability or correct calibration.</li>
+        <li>Resampling realized losses does not capture parameter-estimation error. HAC lags and block lengths are sensitivity choices, not proofs of validity.</li>
+        <li>The application has no misspecification-robust (encompassing) test of its own. The original R encompassing and ES regression (ESR) tests run only in the local research engine; their archived and reproduced outputs appear in Research evidence (local research mode only).</li>
+        <li>GJR-FHS is a post-holdout benchmark and is not part of the frozen core model set.</li>
+        <li>Synthetic data are simulated and are never evidence about real markets.</li>
+      </ul>
+
+      <h2 id="m-credit">Credit</h2>
+      <p>The underlying study, <em>Beyond the VIX</em>, is academic group work (Group 8, Financial Engineering, University of Luxembourg).
+        BeyondVIX is a subsequent, independent, AI-assisted software project by Hamid Asadi (MSc Digital Transformation &amp; FinTech, University of Luxembourg).
+        It implements the published methods itself and does not redistribute the group’s data, code or manuscript. It is not affiliated with or endorsed by the university.</p>
+      <p>Typeface: Instrument Sans (SIL Open Font License 1.1), self-hosted; Greek and mathematical symbols from Noto Sans and Noto Sans Math (SIL OFL 1.1). Charts: Plotly.js (MIT).</p>
+    </article>
+  </div>
 </section>
 </main>
 
 <div id="toast" class="toast" role="alert" hidden></div>
 <footer class="foot">
-  <p><b>BeyondVIX</b> · Research and educational software. Not a production, trading or regulatory risk engine, and not investment advice.</p>
-  <p>Runs locally: no telemetry and no outbound requests.</p>
+  <div class="foot-inner">
+    <div>
+      <p><b>BeyondVIX</b> · Hamid Asadi · MSc Digital Transformation &amp; FinTech, University of Luxembourg</p>
+      <p>Independent, AI-assisted software building on the academic study <em>Beyond the VIX</em>. Not affiliated with or endorsed by the university.</p>
+    </div>
+    <div>
+      <p>Research and educational software. Not investment advice.</p>
+      <p id="foot-net">Runs locally, with no telemetry and no outbound requests.</p>
+    </div>
+  </div>
 </footer>
 </body>
 </html>

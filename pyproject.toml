@@ -30,7 +30,7 @@ beyondvix = "beyondvix.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-beyondvix = ["static/*"]
+beyondvix = ["static/*", "static/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

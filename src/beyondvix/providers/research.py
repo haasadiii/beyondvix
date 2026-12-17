@@ -73,7 +73,7 @@ PERIODS: tuple[PeriodInfo, ...] = (
     PeriodInfo(PERIOD_HIST, "Historical evaluation 2019–2025", PeriodStatus.HISTORICAL,
                "Expanding-window out-of-sample forecasts; exploratory extensions were examined on this sample."),
     PeriodInfo(PERIOD_HOLD, "Locked retrospective holdout 2026", PeriodStatus.RETROSPECTIVE_HOLDOUT,
-               "Rules frozen before scoring, but prices were already realised: retrospective, not prospective. "
+               "Rules frozen before scoring, but prices were already realized: retrospective, not prospective. "
                "Some implied-volatility inputs are published after the equity close (timing caveat)."),
 )
 

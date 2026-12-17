@@ -132,7 +132,7 @@ def scores(p: Provider, period: str, market: str, models: list[str] | None = Non
         "start": s.dates[0], "end": s.dates[-1],
         "dropped_dates": s.dropped,
         "rows": rows,
-        "note": "Ranking by mean FZ0 on the common aligned sample is descriptive; lower is better. "
+        "note": "Ranking by mean FZ0 on the common sample is descriptive; lower is better. "
                 "A lower mean score is not evidence of statistical superiority.",
     })
 
@@ -153,15 +153,15 @@ def compare(p: Provider, period: str, market: str, model_a: str, model_b: str,
             draws: int = 3999, hac_lags: int = 10, seed: int = 20261215) -> dict[str, Any]:
     """Paired comparison d_t = S(a) - S(b); negative mean favours model A."""
     if model_a == model_b:
-        raise AnalysisInputError("choose two different models")
+        raise AnalysisInputError("Choose two different models.")
     s = _aligned(p, period, market, [model_a, model_b], start, end)
     sa = metrics.fz0(s.returns, s.q[model_a], s.e[model_a])
     sb = metrics.fz0(s.returns, s.q[model_b], s.e[model_b])
     d = sa - sb
     if len(d) < 3:
-        raise AnalysisInputError("need at least 3 common dates for a paired comparison")
+        raise AnalysisInputError("At least 3 common dates are needed for a paired comparison.")
     if block > len(d):
-        raise AnalysisInputError(f"block length {block} exceeds the sample size {len(d)}")
+        raise AnalysisInputError(f"Block length {block} exceeds the sample size ({len(d)}).")
     pa = metrics.pinball(s.returns, s.q[model_a])
     pb = metrics.pinball(s.returns, s.q[model_b])
     hac = inference.hac_mean_test(d, hac_lags)
@@ -192,17 +192,17 @@ def compare(p: Provider, period: str, market: str, model_a: str, model_b: str,
         "dates": s.dates,
         "cumulative_diff": np.cumsum(d).tolist(),
         "daily_diff": d.tolist(),
-        "sign_convention": f"d = FZ0({model_a}) - FZ0({model_b}); negative favours {model_a}.",
+        "sign_convention": f"d = FZ0({model_a}) − FZ0({model_b}); a negative mean favors {model_a}.",
         "caveats": [
-            "Bootstrap of fixed realised losses does not re-create parameter estimation.",
-            "A single pairwise p-value is unadjusted; see the contrast grid for Holm-adjusted families.",
-            "Holm control is meaningful for a pre-specified pair; interactively chosen pairs or date windows are "
+            "Resampling fixed realized losses does not capture parameter-estimation error.",
+            "A single pairwise p-value is unadjusted; Table 2 gives Holm-adjusted results across markets.",
+            "Holm control is meaningful for a pre-specified pair; pairs or date windows chosen interactively are "
             "exploratory and not covered by any family-wise correction.",
-            "Non-rejection is not evidence of equal predictive ability.",
-            "Alternative FZ shapes (G2 = (-e)^-p) are all strictly consistent; rankings can differ by shape. Levels "
-            "are not comparable across shapes.",
+            "Failing to reject is not evidence of equal predictive ability.",
+            "Alternative FZ scores (G₂(e) = (−e)^(−p)) are all strictly consistent; rankings can differ between them, "
+            "and score levels are not comparable across them.",
             "Directional and fixed-weight tests are one-sided local diagnostics of whether moving one forecast "
-            "towards the other lowers FZ0; they are not the formal encompassing test.",
+            "toward the other lowers FZ0; they are not the formal encompassing test.",
         ],
     })
 
@@ -238,8 +238,9 @@ def contrast_grid(p: Provider, model_a: str, model_b: str, block: int = 10, draw
     out: dict[str, Any] = {
         "execution": "new_execution",
         "model_a": model_a, "model_b": model_b, "block": block, "draws": draws, "hac_lags": hac_lags,
-        "family": ("Holm across the markets within each period (separate family per period; bootstrap and HAC are "
-                   "two parallel families). Valid as a family-wise correction only for a pre-specified pair."),
+        "family": ("Holm adjustment across the markets within each period (one family per period; the bootstrap "
+                   "and HAC p-values are adjusted separately). It controls the family-wise error rate only for a "
+                   "pre-specified pair."),
         "rows": rows,
     }
     archived = archived_primary_contrasts(p) if (model_a, model_b) == tuple(p.primary_pair) else None
@@ -284,9 +285,11 @@ def backtest(p: Provider, period: str, market: str, model: str, start: str | Non
     calib = [w.to_dict() for w in validation.conditional_calibration(y, q, e, lags=10)] if len(h) >= 30 else []
     exact = validation.exact_coverage(y, q).to_dict()
     if calib and h.sum() < 10:
-        warnings.append(f"Only {int(h.sum())} hits: DQ/DES asymptotic Wald tests are unreliable with sparse breaches.")
+        warnings.append(f"Only {int(h.sum())} breaches: too few for the asymptotic DQ and DES Wald tests "
+                        "to be reliable.")
     if len(h) < 250:
-        warnings.append(f"Short sample (n = {len(h)}): expected hits {0.05 * len(h):.1f}; power is limited.")
+        warnings.append(f"Short sample (n = {len(h)}): {0.05 * len(h):.1f} breaches expected, so the tests "
+                        "have little power.")
     return _clean({
         "execution": "new_execution",
         "period": period, "market": market, "model": model,
@@ -302,13 +305,13 @@ def backtest(p: Provider, period: str, market: str, model: str, start: str | Non
         "prob_no_adjacent_iid": p_adj,
         "warnings": warnings,
         "notes": [
-            "Kupiec and Christoffersen tests check VaR hits only; they do not test ES calibration.",
-            "ES severity ratio = mean(return / ES) on hit days: about 1 if ES is unbiased for the tail mean "
-            "(descriptive, no formal test).",
-            "P(no adjacent hits) assumes IID exchangeable placement of the observed hits: illustrative only.",
-            "DQ / DES: Patton-Ziegel-Chen (2019) conditional calibration regressions on [1, lagged residual, forecast], "
-            "Bartlett HAC(10), Wald chi2(3). DES is the only check here that involves ES.",
-            "Exact binomial test and Clopper-Pearson interval assume independent breaches (hit: y <= q).",
+            "The Kupiec and Christoffersen tests use VaR breaches only; they do not test ES.",
+            "ES severity ratio = mean(return / ES) on breach days: about 1 if ES is unbiased for the tail mean "
+            "(descriptive, not a test).",
+            "P(no adjacent breaches) assumes the observed breaches are placed at random (IID): illustrative only.",
+            "DQ and DES: Patton–Ziegel–Chen (2019) conditional calibration regressions on [1, lagged residual, "
+            "forecast], Bartlett HAC with 10 lags, Wald χ²(3). DES is the only test here that involves ES.",
+            "The exact binomial test and Clopper–Pearson interval assume independent breaches (breach: y ≤ q).",
         ],
     })
 
@@ -322,8 +325,8 @@ def lab_example(ex: theory.TwoStateExample) -> dict[str, Any]:
         "result": r.to_dict(),
         "excess_risk_curve": grid,
         "interpretation": (
-            "The richer method wins in expectation iff G > E1 - E0. Here every term is computed from a fully "
-            "specified hypothetical two-state world; none of them is an empirical estimate."
+            "The better-informed model wins in expectation if and only if G > E₁ − E₀. Every term here is "
+            "computed from a fully specified hypothetical two-regime example; none is an empirical estimate."
         ),
     })
 
@@ -348,12 +351,13 @@ def lab_identification(p: Provider, period: str, market: str, block: int = 10,
     if p.mode == DataMode.SYNTHETIC:
         out["truth"] = p.decomposition(period, market, rich, base)
         out["truth_execution"] = "exact_computation"
-        out["truth_note"] = ("Sample estimate under the known synthetic data-generating process: conditional expected "
-                             "scores given I1, averaged over the realised dates. This is impossible with empirical data.")
+        out["truth_note"] = ("The star is a sample estimate under the known synthetic data-generating process: "
+                             "conditional expected scores given I₁, averaged over the realized dates (so E₀ can be "
+                             "slightly negative in a sample). This cannot be computed from real data.")
     else:
         out["truth"] = None
-        out["truth_note"] = ("Not identifiable: an observed mean loss difference pins down only Delta R. Any "
-                             "(G, E1 - E0) on the line is equally consistent with the data.")
+        out["truth_note"] = ("Not identifiable: an observed mean loss difference pins down only ΔR. Any "
+                             "(G, E₁ − E₀) on the line is equally consistent with the data.")
     return _clean(out)
 
 
