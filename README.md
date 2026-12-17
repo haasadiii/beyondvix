@@ -27,10 +27,11 @@ the truth lies on that line.
 | Feature | What it does | Status |
 |---|---|---|
 | **Risk Dashboard** | VaR/ES against realised returns, breach markers, date-range filter, aligned-sample score table (FZ0, pinball, hits, Kupiec, Christoffersen), CSV export | Working |
-| **Model Comparison** | Paired FZ0 differences A − B; Bartlett HAC t-test; circular block bootstrap (CI and centred p); contrast grid across period × market with Holm per period; archived results side by side in research mode | Working |
+| **Model Comparison** | Paired FZ0 differences A − B; Bartlett HAC t-test; circular block bootstrap (CI and centred p); contrast grid across period × market with Holm per period; score robustness across the FZ family G₂(e) = (−e)^−p; one-sided directional and fixed-weight combination diagnostics; archived results side by side in research mode | Working |
 | **Information–Model Risk Lab** | Exact two-state world with live sliders (G, E₁, E₀, ΔR waterfall); identification diagram; historical-vs-holdout contrasts | Working |
-| **Backtesting** | Kupiec UC, Christoffersen independence/CC, rolling hit rate, breach severity vs ES, sparse-hit and short-sample warnings | Working |
+| **Backtesting** | Kupiec UC, Christoffersen independence/CC, exact binomial coverage with Clopper–Pearson interval, DQ/DES conditional calibration (Patton–Ziegel–Chen), rolling hit rate, breach severity vs ES, sparse-hit and short-sample warnings | Working |
 | **Research Documentation** | Methods, execution labels, model cards, provenance, run metadata download, archive manifest verification (research mode) | Working |
+| **Research Evidence** (research mode) | Explorer over a local evidence catalog: every research component with its method, original sources, coverage status, scientific flags (exploratory, post-holdout, failed inference, superseded), archived output previews and reproduction verdicts from local re-execution runs | Working |
 | Prospective forecast ledger | Append-only, timestamped forecast log | Deferred |
 
 Screenshots in `docs/screenshots/` are real headless-Chrome renders of the synthetic demo.
@@ -60,15 +61,27 @@ served locally from the installed `plotly` Python package. The app makes no outb
 | Mode | Source | What is shown | Labels |
 |---|---|---|---|
 | `synthetic` (default) | Simulated in memory, fixed seed, fictional calendar (years 2101+) | Six models, including two oracles that exist only because the DGP is known | "Synthetic demo mode" banner on every page |
-| `research` | A locally held research archive (`BEYONDVIX_RESEARCH_ZIP` or `BEYONDVIX_RESEARCH_DIR`) | Archived forecasts *replayed and rescored*, with no refit | "Local research mode, do not redistribute" banner |
+| `research` | A locally held research archive (`BEYONDVIX_RESEARCH_ZIP` or `BEYONDVIX_RESEARCH_DIR`) plus a local layout file (`BEYONDVIX_RESEARCH_LAYOUT`) | Archived forecasts *replayed and rescored*, with no refit | "Local research mode, do not redistribute" banner |
 
-Research mode fails with a clear error if no source is configured. It never falls back to synthetic data.
-No research data, forecasts or results are included in this repository.
+Research mode fails with a clear error if no source or layout is configured. It never falls back to synthetic
+data. No research data, forecasts, results, or archive file and member names are included in this repository:
+the app addresses its inputs by logical name (`core_forecasts_historical`, `fhs_forecasts`, …), and a local,
+git-ignored `research_layout.json` maps each name to the private archive. Copy
+[`research_layout.example.json`](research_layout.example.json) and fill in your own paths. By default the
+file is looked up next to the research root (its parent folder), or wherever `BEYONDVIX_RESEARCH_LAYOUT` points.
 
 ```sh
 BEYONDVIX_RESEARCH_ZIP=/path/to/archive.zip beyondvix serve --mode research   # PowerShell: $env:BEYONDVIX_RESEARCH_ZIP="..."
 beyondvix parity --out .local/parity       # rescoring parity vs archived tables (output stays local)
 ```
+
+The **Research Evidence** tab additionally reads two local inputs that live outside this repository:
+`BEYONDVIX_EVIDENCE_CATALOG` (a JSON catalog of research components and their archived outputs) and
+`BEYONDVIX_RESEARCH_RUNS` (a directory of re-execution runs, each with a `run.json` comparing newly executed
+original research code against the archive). Reproduction verdicts are derived from `run.json` at request time:
+*exact* (relative difference ≤ 1e-9), *numerical drift* (rows, keys and labels match; values differ, e.g. a
+different optimiser path on another platform) or *incomplete*. Expensive estimation never runs inside the web
+server, and only catalog-declared files can be read.
 
 ## Scientific method
 
@@ -94,6 +107,49 @@ s_t, and an observable noisy signal x_t = s_t + ν_t. I₀ (past returns) and I�
 closed-form conditional laws, so oracle forecasts and exact conditional expected scores exist. In the
 holdout the signal degrades while the fitted signal model keeps its frozen coefficients. This is a
 stylised analogue of an information advantage that fails to transfer. It is not calibrated to any market.
+
+## Research integration and reproducibility (local)
+
+The original research (Python and R) was not rewritten into simplified simulations. A separate **local research
+engine**, deliberately kept outside this repository, re-executes the original scripts unmodified on copies of
+the read-only archive (sequentially, memory-checked, resumable). It pins the original environments: Python 3.13
+with the archive's pinned numpy/pandas/scipy/statsmodels, and R with the original packages (esback 0.3.1, esreg
+0.6.3, esencmp, esregression at the pinned commits). It compares every output table with the archived original
+output. The Research Evidence tab reads the resulting catalog and run records. Status at release:
+
+| | Count | Meaning |
+|---|---:|---|
+| Research components catalogued | **94** | every model, estimator, test, experiment, sensitivity, derivation and data audit in the original research |
+| · integrated in BeyondVIX | 15 | re-implemented here and verified against the archived original output |
+| · executable (original code) | 69 | original code runs unmodified in the local engine; output compared with the archive |
+| · archived only | 3 | archived output shown verbatim; not re-executed (reason recorded) |
+| · superseded | 2 | replaced in the original research itself; kept visible, flagged |
+| · intentionally excluded | 5 | tooling or invalid inference; reason recorded |
+| Engine re-executions | **49 of 49** | every engine task has a completed run (exit code 0), none incomplete or not run |
+| · exact | 22 | every value within relative 1e-9 of the archive |
+| · numerical drift | 27 | same rows, keys and labels; values differ slightly (below) |
+
+**Numerical differences.** The drift runs come from optimisers and linear algebra taking slightly different
+paths on this Windows/AVX2 host than on the Linux hosts that produced the archive. The originals are not
+re-estimated differently. Typical sizes: re-estimated core and FHS forecasts agree to about 2e-4 (relative);
+primary p-values of the re-estimated core models agree to within 0.002; R ESR and encompassing p-values to within
+1e-3 (bootstrap, B = 999) and 1e-4 (analytic); one R diagnostic (covariance condition numbers) differs by up to
+11%. Sensitivity analyses that re-estimate regularised or rolling models can move individual p-values further.
+The Evidence tab lists the measured maxima for every run. Each drift run carries a reviewed note, plus an automatic check of every p-value column for changed
+decisions at the 5% level. Across all runs, exactly **one** raw-p decision changed: a regularisation sensitivity
+comparing two near-identical fits. Its Holm-adjusted conclusion is unchanged, and the case is shown openly in
+the app rather than hidden. Failed or invalid inference in the original research (for example HAC calls that
+fail identically in the archive) is reproduced as failed and labelled, never used as evidence.
+
+**What is shown, and how it is labelled.**
+
+| Kind | Where | Label |
+|---|---|---|
+| Archived results | verbatim tables from the original research outputs | `archived` |
+| Reproduced results | outputs of the original code re-executed by the local engine, with verdict and differences | `reproduced · new execution` |
+| Recomputed results | scores and tests recomputed by BeyondVIX from saved forecasts | `rescoring` / `new_execution` |
+| Synthetic demonstrations | simulated world with a known data-generating process (default mode) | `synthetic` banner, `exact_computation` |
+| Exploratory / post-holdout / failed / superseded | flagged per component in the Evidence tab | scientific flags |
 
 ## Execution labels
 
@@ -123,13 +179,17 @@ returns that agree across models.
 
 ## Testing and reproducibility
 
-- `pytest -q` runs 78 synthetic/unit/API tests (CI on Python 3.11–3.13, plus a wheel-install job). Coverage includes FZ0 and
+- Test suite: **112 tests** pass locally with the research archive configured. CI runs without it, so there
+  100 pass and the 12 research-parity tests are skipped.
+- `pytest -q` runs the synthetic/unit/API tests (CI on Python 3.11–3.13, plus a wheel-install job). Coverage includes FZ0 and
   pinball definitions, the domain, strict hits, scale invariance, oracle optimality, Kupiec/Christoffersen
   edge cases (zero hits, no adjacent hits), Holm, bootstrap determinism, quadrature checks of the expected
   score and regret identity, duplicate dates, alignment, date filters, no-look-ahead of the EWMA baseline,
   input validation (calendar dates, duplicate models, foreign Host headers), research-mode failure without
   a source, per-date non-negativity of the synthetic G and E₁ terms, and the export's data-mode column.
-- Research parity (`-m research`, local only) compares independent rescoring with archived tables.
+- Research parity (`-m research`, local only) compares independent rescoring with archived tables, and checks the
+  re-implemented methods (synchronous multi-market bootstrap, FHS bootstrap, HAC, DQ/DES, exact coverage, FZ family,
+  directional and fixed-weight tests, regret identity) against archived research outputs, mostly to ≤ 1e-13.
   Aggregate scores, coverage p-values and primary mean differences must match within 1e-9 (1e-6 for
   p-values). Bootstrap intervals are compared as Monte Carlo quantities, reported but not asserted.
 - Lint `ruff check src tests`; types `mypy src`.
@@ -139,10 +199,13 @@ returns that agree across models.
 - Bootstrapping fixed realised losses does not recreate parameter estimation. HAC lags and block lengths
   are sensitivity conventions, not validity proofs. Non-rejection is not evidence of equal predictive
   ability, and lower mean FZ0 is not evidence of superiority.
-- No misspecification-robust HAC boundary (encompassing) test is provided.
+- The app itself provides no misspecification-robust (encompassing) test. The official R encompassing and ESR
+  tests run only in the local research engine, and the app shows their archived and reproduced outputs.
 - Coverage tests concern VaR hits only. The ES severity ratio is descriptive.
 - A retrospective holdout is not a prospective track record.
-- Docker image and R integration are not provided.
+- No Docker image. R runs only in the local research engine (not part of this repository); the app needs no R.
+- Reproductions on another platform can drift numerically (see above); verdicts and differences are reported,
+  not hidden.
 
 ## Credit, contribution and rights
 

@@ -1,0 +1,23 @@
+{
+  "_comment": "Template. Copy to a LOCAL file (default: research_layout.json next to the research root, or set BEYONDVIX_RESEARCH_LAYOUT) and fill in the member paths of your private archive. container = ZIP at the research root holding the member, or null for a top-level file. Never commit the filled-in copy.",
+  "members": {
+    "core_forecasts_historical":           {"container": "<archive.zip>", "member": "<path/to/historical/forecasts.csv>"},
+    "core_forecasts_holdout":              {"container": "<archive.zip>", "member": "<path/to/holdout/forecasts.csv>"},
+    "fhs_forecasts":                       {"container": "<archive.zip>", "member": "<path/to/fhs_forecasts.csv>"},
+    "archived_historical_block_bootstrap": {"container": "<archive.zip>", "member": "<path/to/block_bootstrap.csv>"},
+    "archived_holdout_primary_bootstrap":  {"container": "<archive.zip>", "member": "<path/to/primary_bootstrap.csv>"},
+    "archived_historical_comparison":      {"container": "<archive.zip>", "member": "<path/to/historical/comparison.csv>"},
+    "archived_holdout_comparison":         {"container": "<archive.zip>", "member": "<path/to/holdout/comparison.csv>"},
+    "manifest":                            {"container": null, "member": "<MANIFEST.csv>"},
+    "regenerated_scores":                  {"container": null, "member": "<optional/all_model_scores.csv>"},
+    "parity_fhs_comparisons":              {"container": "<archive.zip>", "member": "<path>"},
+    "parity_paired_loss_tests":            {"container": "<archive.zip>", "member": "<path>"},
+    "parity_regret_checks":                {"container": "<archive.zip>", "member": "<path>"},
+    "parity_oracle_example":               {"container": "<archive.zip>", "member": "<path>"},
+    "parity_official_input":               {"container": "<archive.zip>", "member": "<path>"},
+    "parity_exact_coverage":               {"container": "<archive.zip>", "member": "<path>"},
+    "parity_alternative_fz":               {"container": "<archive.zip>", "member": "<path>"},
+    "parity_directional_tests":            {"container": "<archive.zip>", "member": "<path>"},
+    "parity_fixed_grid_tests":             {"container": "<archive.zip>", "member": "<path>"}
+  }
+}

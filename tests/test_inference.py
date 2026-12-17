@@ -47,3 +47,28 @@ def test_bootstrap_deterministic_and_bounds():
 def test_bootstrap_invalid_block():
     with pytest.raises(ValueError):
         inf.block_bootstrap_mean(np.zeros(10), block=11, draws=99)
+
+
+def test_synchronous_bootstrap_single_series_matches_marginal_bootstrap():
+    from beyondvix.inference import block_bootstrap_mean, synchronous_block_bootstrap
+
+    d = np.random.default_rng(3).normal(0.01, 1.0, 300)
+    (row,) = synchronous_block_bootstrap(d[:, None], ["x"], blocks=(10,), draws=999, seed=42)
+    ref = block_bootstrap_mean(d, block=10, draws=999, seed=42)
+    assert row.mean == ref.mean and row.ci_lower == ref.ci_lower and row.p_centered == ref.p_centered
+    assert row.p_holm == row.p_centered  # family of one
+
+
+def test_synchronous_bootstrap_uses_common_indices_and_validates_input():
+    from beyondvix.inference import synchronous_block_bootstrap
+
+    d = np.random.default_rng(4).normal(0.0, 1.0, 200)
+    rows = synchronous_block_bootstrap(np.column_stack([d, d]), ["a", "b"], blocks=(5, 10), draws=499, seed=7)
+    assert len(rows) == 4
+    for L in (5, 10):
+        a, b = [r for r in rows if r.block == L]
+        assert (a.ci_lower, a.ci_upper, a.p_centered) == (b.ci_lower, b.ci_upper, b.p_centered)
+    with pytest.raises(ValueError):
+        synchronous_block_bootstrap(d, ["a"])
+    with pytest.raises(ValueError):
+        synchronous_block_bootstrap(np.column_stack([d, np.r_[d[:-1], np.nan]]), ["a", "b"])

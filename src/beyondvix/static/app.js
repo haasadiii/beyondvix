@@ -231,6 +231,15 @@ async function loadCompare() {
   plot($("#c-cum"), [{ x: c.dates, y: c.cumulative_diff, mode: "lines", line: { color: css("--accent"), width: 1.6 }, name: "Cumulative d",
     hovertemplate: "%{x}<br>cumulative %{y:.3f}<extra></extra>" }],
   { title: { text: `Cumulative FZ0(A) − FZ0(B): ${c.market}, ${c.period}. Downward favours A`, font: { size: 13 } }, showlegend: false, yaxis: { title: "score units" } });
+  $("#c-alt").innerHTML = `<table><thead><tr><th>shape p</th><th>mean diff A − B</th><th>HAC se</th><th>p (two-sided)</th><th>favours</th></tr></thead><tbody>${
+    c.alternative_scores.map((r) => `<tr><td>${r.shape === 1 ? "1 (FZ0)" : f(r.shape, 1)}</td><td>${f(r.mean_diff, 4)}</td><td>${f(r.hac_se, 4)}</td><td>${pf(r.p_two_sided)}</td><td>${esc(r.mean_diff < 0 ? label(c.model_a) : label(c.model_b))}</td></tr>`).join("")}</tbody></table>`;
+  const rows = [];
+  for (const g of c.combination_tests) {
+    rows.push(`<tr><td>${esc(label(g.endpoint))} → ${esc(label(g.towards))}</td><td>directional ψ</td><td>${f(g.directional.mean, 4)}</td><td>${pf(g.directional.p_one_sided)}</td></tr>`);
+    for (const w of g.fixed_weights) rows.push(`<tr><td>${esc(label(g.endpoint))} → ${esc(label(g.towards))}</td><td>blend ${Math.round(100 * w.weight)}%</td><td>${f(w.mean, 4)}</td><td>${pf(w.p_one_sided)}</td></tr>`);
+  }
+  $("#c-comb").innerHTML = `<table><thead><tr><th>endpoint → rival</th><th>test</th><th>mean</th><th>p (one-sided)</th></tr></thead><tbody>${rows.join("")}</tbody></table>
+    <p class="muted small">Small p: moving the endpoint towards the rival lowers FZ0 (unadjusted; not the formal encompassing test).</p>`;
   $("#c-caveats").innerHTML = [c.sign_convention, ...c.caveats].map((x) => `<li>${esc(x)}</li>`).join("");
 }
 async function loadGrid() {
@@ -370,6 +379,12 @@ async function loadBacktest() {
     kpi("Christoffersen CC p", pf(c.p_cc), "χ²(2), unadjusted") +
     kpi("ES severity ratio", f(r.es_severity_ratio_mean, 3), "mean(return / ES) on hits, ≈1 if unbiased") +
     kpi("P(0 adjacent hits | k, IID)", pf(r.prob_no_adjacent_iid), `observed adjacent pairs: ${c.n11} · illustrative`);
+  const ec = r.exact_coverage, cal = Object.fromEntries((r.conditional_calibration || []).map((x) => [x.test, x]));
+  $("#b-calib").innerHTML =
+    kpi("DQ p (VaR)", cal.DQ ? pf(cal.DQ.p_value) : "n/a", cal.DQ ? `Wald ${f(cal.DQ.statistic, 2)}, χ²(3), HAC ${cal.DQ.lags}` : "sample too short") +
+    kpi("DES p (ES)", cal.DES ? pf(cal.DES.p_value) : "n/a", cal.DES ? `Wald ${f(cal.DES.statistic, 2)}, χ²(3), HAC ${cal.DES.lags}` : "sample too short") +
+    kpi("Exact binomial p", pf(ec.exact_binomial_p), `${ec.breaches} of ${ec.n} (hit: y ≤ q)`) +
+    kpi("Clopper–Pearson 95%", `[${f(100 * ec.ci_lower, 2)}, ${f(100 * ec.ci_upper, 2)}]%`, "breach-rate interval, IID assumption");
   $("#b-warn").innerHTML = `<div class="period-note">${periodNote(p.period)}</div>` + r.warnings.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("");
   const hx = r.hit_dates;
   plot($("#b-hits"), [
@@ -421,12 +436,117 @@ async function initDocs() {
   }
 }
 
-const LOADERS = { dashboard: initDashboard, comparison: initComparison, lab: initLab, backtest: initBacktest, docs: initDocs };
+// ---------------------------------------------------------------- research evidence
+const VERDICT_TXT = { exact: "reproduced exactly", numerical_drift: "reproduced with numerical drift", incomplete: "incomplete", not_run: "not run" };
+const VERDICT_SHORT = { exact: "exact", numerical_drift: "drift", incomplete: "incomplete", not_run: "not run" };
+function verdictTag(v, short = false) { return `<span class="vtag v-${esc(v)}" title="${esc(VERDICT_TXT[v] || v)}">${esc((short ? VERDICT_SHORT : VERDICT_TXT)[v] || v)}</span>`; }
+function flagTags(fl) { return fl.map((f) => `<span class="tag flag-${esc(f)}">${esc(f.replace(/_/g, " "))}</span>`).join(" "); }
+function fmtCell(v) { return typeof v === "number" ? (Number.isInteger(v) ? String(v) : (Math.abs(v) >= 1e4 || (v !== 0 && Math.abs(v) < 1e-3) ? v.toExponential(3) : v.toFixed(5))) : esc(v ?? ""); }
+async function initEvidence() {
+  if (state.meta.mode !== "research") {
+    const u = $("#ev-unavailable"); u.hidden = false;
+    u.textContent = "The Research Evidence Explorer needs local research mode (archive, evidence catalog and engine runs). The synthetic demo does not contain research results.";
+    return;
+  }
+  const cat = await guarded("evcat", () => api("research/catalog"));
+  if (!cat) return;
+  state.ev = cat; $("#ev-body").hidden = false;
+  const comps = cat.components, cnt = (k, v) => comps.filter((c) => c[k] === v).length;
+  $("#ev-kpis").innerHTML = kpi("Components", comps.length, cat.meta.title || "")
+    + ["integrated", "executable", "archived", "superseded", "excluded"].map((k) => kpi(k, cnt("coverage", k))).join("")
+    + kpi("Re-executed", `${comps.filter((c) => c.reproduction.some((v) => v === "exact" || v === "numerical_drift")).length}`, `components with an engine run · ${comps.filter((c) => c.reproduction.includes("exact")).length} with an exact one`);
+  $("#ev-findings").innerHTML = (cat.meta.findings || []).map((f) => `<article class="finding"><h4>${esc(f.title)}</h4><p>${esc(f.text)}</p>
+    ${(f.caveats || []).map((c) => `<p class="muted small">${esc(c)}</p>`).join("")}
+    <p class="small">${flagTags(f.flags || [])} ${(f.components || []).map((c) => `<button class="linkbtn" data-goto-cid="${esc(c)}">${esc(c)}</button>`).join(" ")}</p></article>`).join("");
+  $("#ev-findings").querySelectorAll("[data-goto-cid]").forEach((b) => b.addEventListener("click", () => loadEvComponent(b.dataset.gotoCid).then(() => $("#ev-detail").scrollIntoView({ behavior: "smooth" }))));
+  const uniq = (xs) => ["all", ...[...new Set(xs)].sort()];
+  fillSelect($("#ev-cat"), uniq(comps.map((c) => c.category)).map((x) => ({ id: x, label: x })), "all");
+  fillSelect($("#ev-cov"), uniq(comps.map((c) => c.coverage)).map((x) => ({ id: x, label: x })), "all");
+  fillSelect($("#ev-flag"), uniq(comps.flatMap((c) => c.flags)).map((x) => ({ id: x, label: x.replace(/_/g, " ") })), "all");
+  ["#ev-cat", "#ev-cov", "#ev-flag"].forEach((s) => $(s).addEventListener("change", renderEvList));
+  $("#ev-q").addEventListener("input", renderEvList);
+  $("#ev-legend").innerHTML = `<table class="mini">${Object.entries(cat.coverage_levels).map(([k, v]) => `<tr><td><b>${esc(k)}</b></td><td>${esc(v)}</td></tr>`).join("")}
+    ${Object.entries(cat.flags).map(([k, v]) => `<tr><td>${flagTags([k])}</td><td>${esc(v)}</td></tr>`).join("")}
+    ${Object.keys(VERDICT_TXT).map((k) => `<tr><td>${verdictTag(k)}</td><td>${k === "exact" ? "Re-executed original code matches the archive (relative difference ≤ 1e-9)." : k === "numerical_drift" ? "Rows, keys and labels match; some values differ (optimiser path / platform). Maximum differences are shown." : k === "incomplete" ? "The run failed or outputs do not line up with the archive." : "No engine run recorded yet."}</td></tr>`).join("")}</table>
+    ${cat.runs_configured ? "" : "<p class='muted'>No engine run directory configured (BEYONDVIX_RESEARCH_RUNS).</p>"}`;
+  renderEvList();
+  if (state.evStart && state.ev.components.some((c) => c.id === state.evStart)) loadEvComponent(state.evStart);
+}
+function renderEvList() {
+  const f = { cat: $("#ev-cat").value, cov: $("#ev-cov").value, flag: $("#ev-flag").value, q: $("#ev-q").value.trim().toLowerCase() };
+  const rows = state.ev.components.filter((c) => (f.cat === "all" || c.category === f.cat) && (f.cov === "all" || c.coverage === f.cov)
+    && (f.flag === "all" || c.flags.includes(f.flag)) && (!f.q || `${c.id} ${c.title} ${c.versions}`.toLowerCase().includes(f.q)));
+  $("#ev-list").innerHTML = `<table class="evlist"><thead><tr><th>ID</th><th>Component</th><th>Coverage</th><th>Reproduction</th></tr></thead><tbody>
+    ${rows.map((c) => `<tr tabindex="0" data-cid="${esc(c.id)}"><td>${esc(c.id)}</td><td>${esc(c.title)}<div class="muted small">${esc(c.category)} · ${esc(c.versions)}</div>${flagTags(c.flags)}</td>
+      <td><span class="cov cov-${esc(c.coverage)}">${esc(c.coverage)}</span></td><td>${c.reproduction.map((v) => verdictTag(v, true)).join(" ") || "<span class='muted'>—</span>"}</td></tr>`).join("")}
+    </tbody></table><p class="muted small">${rows.length} of ${state.ev.components.length} components</p>`;
+  $("#ev-list").querySelectorAll("tr[data-cid]").forEach((tr) => {
+    const go = () => loadEvComponent(tr.dataset.cid);
+    tr.addEventListener("click", go); tr.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  });
+}
+function diffSummary(c) {
+  if (c.status === "not_rewritten" || c.status === "byte_identical") return esc(c.status.replace(/_/g, " "));
+  const m = (o) => Object.values(o || {}).filter((x) => typeof x === "number" && isFinite(x));
+  const a = m(c.max_abs_diff), r = m(c.max_rel_diff);
+  return a.length ? `max |Δ| ${Math.max(...a).toExponential(2)}${r.length ? ` · rel ${Math.max(...r).toExponential(2)}` : ""}` : esc(c.status || c.note || "");
+}
+async function loadEvComponent(cid) {
+  const c = await guarded("evcomp", () => api(`research/component/${encodeURIComponent(cid)}`));
+  if (!c) return;
+  history.replaceState(null, "", `#evidence/${encodeURIComponent(cid)}`);
+  $("#ev-table").innerHTML = ""; $("#ev-table-title").hidden = true;
+  const runs = c.reproduction.map((r) => r.verdict === "not_run" ? `<li><code>${esc(r.task)}</code> ${verdictTag("not_run")}</li>`
+    : `<li><code>${esc(r.task)}</code> ${verdictTag(r.verdict)} <span class="muted small">run ${esc(r.run_id)} · exit ${esc(r.exit_code)} · ${Math.round(r.wall_seconds || 0)} s · ${r.r_versions ? (([rv, eb, er]) => `R ${esc(rv)} · esback ${esc(eb)} · esreg ${esc(er)}`)(String(r.r_versions).split(" ")) : `Python ${esc(r.python)}`}</span>
+      ${r.path_patch && r.path_patch.length ? `<div class="small muted">Path-only patch: ${r.path_patch.map((p) => esc(typeof p === "string" ? p : JSON.stringify(p))).join("; ")}</div>` : ""}
+      ${r.review_note ? `<div class="small"><b>Reviewed:</b> ${esc(r.review_note)}</div>` : ""}
+      ${r.conclusion_check && r.conclusion_check.p_value_columns ? `<div class="small"><b>5% decisions:</b>
+        ${r.conclusion_check.decisions_flipped === 0 ? `none changed across ${r.conclusion_check.p_value_columns} p-value columns`
+          : `<span class="v-incomplete">${r.conclusion_check.decisions_flipped} changed</span> (${r.conclusion_check.flipped.map((f) => esc(f.table.split("/").pop() + " · " + f.column)).join("; ")})`}</div>` : ""}
+      <details class="small"><summary>${(r.comparisons || []).length} compared outputs</summary><table class="mini">${(r.comparisons || []).map((k, i) => `<tr><td>${String(k.table || "").endsWith(".csv") && k.status !== "not_rewritten"
+        ? `<button class="linkbtn" data-rtask="${esc(r.task)}" data-ridx="${i}">${esc(k.table)}</button>` : esc(k.table)}</td><td>${diffSummary(k)}</td></tr>`).join("")}</table></details></li>`).join("");
+  $("#ev-detail").innerHTML = `<h3>${esc(c.id)} · ${esc(c.title)}</h3>
+    <p><span class="cov cov-${esc(c.coverage)}">${esc(c.coverage)}</span> ${flagTags(c.flags)} ${c.execution_labels.map((l) => `<span class="tag">${esc(l.replace(/_/g, " "))}</span>`).join(" ")}</p>
+    <p>${esc(c.method)}</p><p class="small"><b>Why this status:</b> ${esc(c.rationale)}</p>
+    ${c.caveats.length ? `<ul class="caveats">${c.caveats.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+    <h4>Original sources</h4><ul class="small">${c.sources.map((s) => `<li><code>${esc(s)}</code></li>`).join("") || "<li class='muted'>—</li>"}</ul>
+    ${c.beyondvix.length ? `<h4>In BeyondVIX</h4><ul class="small">${c.beyondvix.map((s) => `<li><code>${esc(s)}</code></li>`).join("")}</ul>` : ""}
+    <h4>Reproduction by the research engine</h4><ul class="small">${runs || "<li class='muted'>No engine task (see status).</li>"}</ul>
+    <h4>Archived outputs <span class="tag arch">archived</span></h4>
+    <ul class="small">${c.archived_outputs.map((a) => `<li>${a.available ? `<button class="linkbtn" data-idx="${a.index}">${esc(a.label)}</button>` : `${esc(a.label)} <span class="muted">(not available)</span>`}
+      <div class="muted"><code>${esc((a.container ? a.container + "!" : "") + a.member)}</code></div></li>`).join("") || "<li class='muted'>None.</li>"}</ul>`;
+  $("#ev-detail").querySelectorAll("button[data-idx]").forEach((b) => b.addEventListener("click", () => loadEvTable(cid, b.dataset.idx)));
+  $("#ev-detail").querySelectorAll("button[data-rtask]").forEach((b) => b.addEventListener("click", () => loadEvReproduced(cid, b.dataset.rtask, b.dataset.ridx)));
+}
+function renderEvTable(t, title) {
+  const h = $("#ev-table-title"); h.hidden = false; h.innerHTML = title;
+  $("#ev-table").innerHTML = `<table class="mini"><thead><tr>${t.columns.map((k) => `<th>${esc(k)}</th>`).join("")}</tr></thead><tbody>
+    ${t.records.map((r) => `<tr>${t.columns.map((k) => `<td>${fmtCell(r[k])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  h.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+async function loadEvReproduced(cid, task, idx) {
+  const t = await guarded("evrep", () => api(`research/reproduced/${encodeURIComponent(cid)}/${encodeURIComponent(task)}/${idx}`, { limit: 200 }));
+  if (!t) return;
+  renderEvTable(t, `${esc(String(t.table).split("/").pop())} <span class="tag">reproduced · new execution</span>
+    <span class="muted small">written by run ${esc(t.run_id)} · showing ${t.shown} of ${t.rows.toLocaleString()} rows · compare with the archived table of the same name</span>`);
+}
+async function loadEvTable(cid, idx) {
+  const t = await guarded("evtab", () => api(`research/table/${encodeURIComponent(cid)}/${idx}`, { limit: 200 }));
+  if (!t) return;
+  const h = $("#ev-table-title"); h.hidden = false;
+  h.innerHTML = `${esc(t.label)} <span class="tag arch">archived</span> <span class="muted small">${esc(t.source)} · showing ${t.shown} of ${t.rows.toLocaleString()} rows</span>`;
+  $("#ev-table").innerHTML = `<table class="mini"><thead><tr>${t.columns.map((k) => `<th>${esc(k)}</th>`).join("")}</tr></thead><tbody>
+    ${t.records.map((r) => `<tr>${t.columns.map((k) => `<td>${fmtCell(r[k])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  h.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+const LOADERS = { dashboard: initDashboard, comparison: initComparison, lab: initLab, backtest: initBacktest, docs: initDocs, evidence: initEvidence };
 
 (async function main() {
   try { state.meta = await api("meta"); }
   catch (e) { $("#banner").className = "banner research"; $("#banner").textContent = `Could not load data: ${e.message}`; return; }
   renderOverview();
-  const start = (location.hash || "#overview").slice(1);
+  const [start, sub] = (location.hash || "#overview").slice(1).split("/");
+  state.evStart = sub;
   showTab(start in LOADERS ? start : "overview");
 })();

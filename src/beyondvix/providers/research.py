@@ -3,13 +3,16 @@
 The archive itself is NOT part of this repository and is never uploaded. Point the adapter at it with
 
     BEYONDVIX_RESEARCH_ZIP=/path/to/archive.zip     (the submission ZIP), or
-    BEYONDVIX_RESEARCH_DIR=/path/to/extracted/root  (a folder containing Archives/*.zip)
+    BEYONDVIX_RESEARCH_DIR=/path/to/extracted/root  (a folder holding the archive's ZIP containers)
+
+and describe where the inputs sit inside it with a local layout file (``BEYONDVIX_RESEARCH_LAYOUT``; see
+``layout.py``). Archive file and member names are deliberately not part of this repository.
 
 If neither is set or the expected members are missing, construction raises ``ResearchSourceError``.
 The application never falls back to synthetic data while claiming research mode.
 
 The adapter only *reads* saved forecasts (forecast replay + rescoring). It does not refit any model.
-Member paths below describe the archive layout; schemas are validated on load.
+Inputs are addressed by logical name; schemas are validated on load.
 """
 
 from __future__ import annotations
@@ -32,21 +35,15 @@ from ..data import (
     Provenance,
     validate_panel,
 )
+from .layout import Entry, Layout, LayoutError, load_layout
 
-ORIGINAL = "Archives/Original.zip"
-V28 = "Archives/V28.zip"
-CORE_HIST = "Group8_empirical_v6/forecasts.csv"
-CORE_HOLD = "Group8_empirical_v6/holdout_results/forecasts.csv"
-FHS = "Group8_V28_Independent_Econometric_Validation/inputs/gjr_fhs_forecasts_corrected.csv"
+# Archived original outputs shown next to new executions (never mixed): table name -> layout logical name.
 ARCHIVED_TABLES = {
-    # name: (container, member) — archived group outputs shown next to new executions, never mixed.
-    "historical_block_bootstrap": (ORIGINAL, "Group8_empirical_v2/block_bootstrap.csv"),
-    "holdout_primary_bootstrap": (ORIGINAL, "Group8_empirical_v6/holdout_results/primary_bootstrap.csv"),
-    "historical_comparison": (ORIGINAL, "Group8_empirical_v6/comparison.csv"),
-    "holdout_comparison": (ORIGINAL, "Group8_empirical_v6/holdout_results/comparison.csv"),
+    "historical_block_bootstrap": "archived_historical_block_bootstrap",
+    "holdout_primary_bootstrap": "archived_holdout_primary_bootstrap",
+    "historical_comparison": "archived_historical_comparison",
+    "holdout_comparison": "archived_holdout_comparison",
 }
-REGENERATED_SCORES = "Results/Regenerated/all_model_scores.csv"
-MANIFEST = "MANIFEST.csv"
 
 PERIOD_HIST = "2019-2025"
 PERIOD_HOLD = "2026"
@@ -101,8 +98,8 @@ def _resolve_source() -> tuple[str, Path]:
         return "zip", p
     if d:
         p = Path(d)
-        if not (p / ORIGINAL).is_file():
-            raise ResearchSourceError(f"BEYONDVIX_RESEARCH_DIR lacks {ORIGINAL}")
+        if not p.is_dir():
+            raise ResearchSourceError(f"BEYONDVIX_RESEARCH_DIR is not a folder: {p.name}")
         return "dir", p
     raise ResearchSourceError(
         "Research mode requested but no source configured. Set BEYONDVIX_RESEARCH_ZIP or "
@@ -141,6 +138,17 @@ class _Source:
         raw = self.inner(container).read(member) if container else self.read(member)
         return pd.read_csv(io.BytesIO(raw))
 
+    def read_entry(self, entry: Entry) -> pd.DataFrame:
+        try:
+            return self.read_csv(entry.container, entry.member)
+        except (KeyError, FileNotFoundError, zipfile.BadZipFile) as exc:
+            raise ResearchSourceError(f"layout entry not found in research source: {entry.label()}") from exc
+
+    def entry_exists(self, entry: Entry) -> bool:
+        if entry.container is None:
+            return self.exists(entry.member)
+        return self.exists(entry.container) and entry.member in self.inner(entry.container).namelist()
+
     def members(self) -> list[str]:
         if self._zip is not None:
             return [n for n in self._zip.namelist() if not n.endswith("/")]
@@ -153,13 +161,18 @@ class LocalResearchProvider:
 
     def __init__(self) -> None:
         kind, path = _resolve_source()
+        try:
+            self.layout: Layout = load_layout(path)
+        except LayoutError as exc:
+            raise ResearchSourceError(str(exc)) from None
         self.src = _Source(kind, path)
+        L = self.layout
         frames = []
-        for period, member in ((PERIOD_HIST, CORE_HIST), (PERIOD_HOLD, CORE_HOLD)):
-            g = self.src.read_csv(ORIGINAL, member)
+        for period, name in ((PERIOD_HIST, "core_forecasts_historical"), (PERIOD_HOLD, "core_forecasts_holdout")):
+            g = self.src.read_entry(L[name])
             g["period"] = period
             frames.append(g)
-        fhs = self.src.read_csv(V28, FHS)
+        fhs = self.src.read_entry(L["fhs_forecasts"])
         fhs["period"] = fhs["date"].astype(str).str[:4].map(lambda y: PERIOD_HOLD if y == "2026" else PERIOD_HIST)
         fhs["model"] = "GJR-FHS"
         frames.append(fhs)
@@ -179,23 +192,24 @@ class LocalResearchProvider:
             last_observed_date=str(self.panel.date.max()),
             record_count=len(self.panel),
             details={
-                "core_members": [f"{ORIGINAL}!{CORE_HIST}", f"{ORIGINAL}!{CORE_HOLD}"],
-                "fhs_member": f"{V28}!{FHS}",
+                "core_inputs": ["core_forecasts_historical", "core_forecasts_holdout"],
+                "fhs_input": "fhs_forecasts",
+                "layout": "local research layout (logical names; archive member names kept out of the repository)",
                 "rows_by_model": self.panel.groupby("model").size().to_dict(),
             },
         )
 
     def archived_tables(self) -> dict[str, pd.DataFrame]:
         out = {}
-        for name, (container, member) in ARCHIVED_TABLES.items():
-            out[name] = self.src.read_csv(container, member)
-        if self.src.exists(REGENERATED_SCORES):
-            out["regenerated_scores"] = self.src.read_csv(None, REGENERATED_SCORES)
+        for name, logical in ARCHIVED_TABLES.items():
+            out[name] = self.src.read_entry(self.layout[logical])
+        if "regenerated_scores" in self.layout and self.src.entry_exists(self.layout["regenerated_scores"]):
+            out["regenerated_scores"] = self.src.read_entry(self.layout["regenerated_scores"])
         return out
 
     def verify_manifest(self) -> dict[str, object]:
         """Re-hash package members listed in MANIFEST.csv (path, bytes, sha256)."""
-        man = self.src.read_csv(None, MANIFEST)
+        man = self.src.read_entry(self.layout["manifest"])
         ok, bad, missing = 0, [], []
         for row in man.itertuples():
             if not self.src.exists(row.path):

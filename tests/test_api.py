@@ -149,3 +149,22 @@ def test_lab_sigma_order_validated(client):
 def test_export_has_mode_column_and_headers(client):
     r = client.get("/api/export.csv", params={"period": "SYN-holdout", "market": "SYN-A", "models": ["Baseline EWMA"]})
     assert r.text.startswith("data_mode,date,return_pct") and r.headers["X-BeyondVIX-Mode"] == "synthetic"
+
+
+def test_backtest_includes_conditional_calibration_and_exact_coverage(client):
+    params = {"period": "SYN-historical", "market": "SYN-A", "model": "Baseline EWMA"}
+    r = client.get("/api/backtest", params=params).json()
+    names = [c["test"] for c in r["conditional_calibration"]]
+    assert names == ["DQ", "DES"] and all(0 <= c["p_value"] <= 1 for c in r["conditional_calibration"])
+    ec = r["exact_coverage"]
+    assert ec["ci_lower"] <= ec["rate"] <= ec["ci_upper"]
+
+
+def test_compare_includes_alternative_scores_and_combination_tests(client):
+    p = {"period": "SYN-historical", "market": "SYN-A", "model_a": "Signal-augmented",
+         "model_b": "Baseline EWMA", "draws": 199}
+    a = client.get("/api/compare", params=p).json()
+    assert [x["shape"] for x in a["alternative_scores"]] == [0.5, 1.0, 1.5]
+    assert a["alternative_scores"][1]["mean_diff"] == pytest.approx(a["mean_diff_fz0"])
+    assert {c["endpoint"] for c in a["combination_tests"]} == {"Signal-augmented", "Baseline EWMA"}
+    assert all(len(c["fixed_weights"]) == 3 for c in a["combination_tests"])
