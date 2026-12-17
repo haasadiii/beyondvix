@@ -77,19 +77,21 @@ MARKETS: tuple[MarketSpec, ...] = (
 
 MODELS: tuple[ModelInfo, ...] = (
     ModelInfo(M_BASE, M_BASE, ModelRole.FITTED, "I0",
-              "Normal VaR/ES with RiskMetrics EWMA variance (lambda = 0.94). Uses past returns only."),
+              "Normal VaR and ES from a RiskMetrics EWMA variance (λ = 0.94). Uses past returns only."),
     ModelInfo(M_SIGNAL, M_SIGNAL, ModelRole.FITTED, "I1",
-              "EWMA variance scaled by exp(a + b * signal); a, b estimated by OLS of log(r^2 / EWMA) on the "
-              "signal over the training window and then frozen. The log-chi-square mean is corrected, but the "
+              "EWMA variance scaled by exp(a + b × signal), with a and b estimated by OLS of log(r² / EWMA) on the "
+              "signal over the training window and then frozen. The log-chi-square mean is corrected but the "
               "Jensen term is not, so the model is deliberately misspecified."),
     ModelInfo(M_BLEND, M_BLEND, ModelRole.FITTED, "I1",
-              "Equal-weight average of Baseline EWMA and Signal-augmented VaR and ES (preserves ES <= VaR)."),
+              "Equal-weight average of the Baseline EWMA and Signal-augmented VaR and ES (keeps ES ≤ VaR)."),
     ModelInfo(M_HS, M_HS, ModelRole.FITTED, "I0",
               f"Empirical {HS_WINDOW}-day quantile and tail mean of past returns."),
     ModelInfo(M_OR0, M_OR0, ModelRole.ORACLE, "I0",
-              "True conditional VaR/ES given past returns only. Exists only because the DGP is known."),
+              "True conditional VaR and ES given past returns only. "
+              "Available only because the data-generating process is known."),
     ModelInfo(M_OR1, M_OR1, ModelRole.ORACLE, "I1",
-              "True conditional VaR/ES given past returns and the signal. Exists only because the DGP is known."),
+              "True conditional VaR and ES given past returns and the signal. "
+              "Available only because the data-generating process is known."),
 )
 
 PERIODS: tuple[PeriodInfo, ...] = (

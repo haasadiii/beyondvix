@@ -4,6 +4,7 @@
 // The interface itself (static/app.js) is unmodified.
 (function () {
   "use strict";
+  window.BVX_DEMO = true;  // lets the interface describe the demo's network behavior correctly
   const BASE = new URL(".", document.currentScript.src).href.replace(/demo\/$/, "");
   const nativeFetch = window.fetch.bind(window);
   let index = null, worker = null, ready = null, seq = 0;
@@ -35,7 +36,7 @@
   // ---------------------------------------------------------- Pyodide worker
   function startEngine() {
     if (ready) return ready;
-    status("loading", "Engine loading (about 35 MB, first visit only)…");
+    status("loading", "Loading the calculation engine (about 38 MB; later visits usually use the browser cache)…");
     worker = new Worker(BASE + "demo/worker.js", { type: "module" });
     ready = new Promise((resolve, reject) => {
       worker.onmessage = (e) => {
@@ -114,7 +115,8 @@
       a.href = URL.createObjectURL(await r.blob()); a.download = name; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     } catch (err) {
-      alert("Export failed: " + err.message);
+      const t = document.getElementById("toast");
+      if (t) { t.textContent = "Export failed: " + err.message; t.hidden = false; setTimeout(() => (t.hidden = true), 6000); }
     } finally { btn.disabled = false; }
   }, true);
 

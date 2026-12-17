@@ -140,7 +140,7 @@ def align(panel: pd.DataFrame, period: str, market: str, models: list[str],
         if ret is None:
             ret = r
         elif not np.allclose(ret, r, rtol=0, atol=1e-8):
-            raise PanelValidationError(f"realised returns disagree across models on common dates ({m})")
+            raise PanelValidationError(f"realized returns disagree across models on common dates ({m})")
         q[m] = g["q_pct"].to_numpy()
         e[m] = g["es_pct"].to_numpy()
     assert ret is not None

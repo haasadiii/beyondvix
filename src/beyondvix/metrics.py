@@ -146,14 +146,14 @@ def christoffersen_lr(hit_seq: ArrayLike, alpha: float = DEFAULT_ALPHA) -> Cover
     n00, n01, n10, n11 = transition_counts(h)
     warnings: list[str] = []
     if k == 0:
-        warnings.append("No VaR hits: the independence test is undefined.")
+        warnings.append("No VaR breaches: the independence test is undefined.")
     if k < 5:
-        warnings.append(f"Only {k} hits: asymptotic chi-square approximations are unreliable.")
+        warnings.append(f"Only {k} breaches: the asymptotic chi-square approximations are unreliable.")
     if k > 0 and (n10 + n11) == 0:
-        warnings.append("The only hit(s) fall on the last observation: no transition out of a hit, so the "
-                        "independence test is undefined.")
+        warnings.append("The only breach(es) fall on the last observation: there is no transition out of a breach, so "
+                        "the independence test is undefined.")
     if n11 == 0 and k > 0:
-        warnings.append("No adjacent hits (n11 = 0): the independence statistic rests on sparse transitions.")
+        warnings.append("No adjacent breaches (n₁₁ = 0): the independence statistic rests on sparse transitions.")
     lr_ind: float | None = None
     p_ind: float | None = None
     lr_cc: float | None = None

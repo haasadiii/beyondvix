@@ -173,21 +173,24 @@ def write_index(out: Path) -> None:
             '<script src="demo/shim.js"></script>')
     bar = (
         '<body>\n<div class="demo-bar" role="note"><span>'
-        "<b>Online demo, running in your browser.</b> "
-        '<span class="demo-long">Default views are precomputed; everything else is computed live by the BeyondVIX '
-        "Python code in WebAssembly (Pyodide). Nothing is sent to a server. </span>"
+        "<b>Online demo on synthetic data.</b> "
+        '<span class="demo-long">Default views are precomputed. Other settings are computed in your browser: the '
+        "BeyondVIX Python code runs on Pyodide, a WebAssembly build of Python. Nothing you enter is sent to a "
+        "server. </span>"
         '<span id="demo-engine" class="demo-engine" data-state="idle">Engine starting soon</span> · '
         f'<a href="{REPO_URL}" rel="noopener">Source on GitHub</a></span></div>'
     )
     for old, new in [
         ('<link rel="stylesheet" href="/static/styles.css">', head),
-        ('<script src="/vendor/plotly.min.js" defer></script>', '<script src="vendor/plotly.min.js" defer></script>'),
-        ('<script src="/static/app.js" type="module"></script>', '<script src="static/app.js" type="module"></script>'),
         ("<body>", bar),
     ]:
         if html.count(old) != 1:
             raise SystemExit(f"index.html changed; cannot find exactly one {old!r}")
         html = html.replace(old, new)
+    # Root-relative asset paths become relative, because the site is served from a subdirectory.
+    html = html.replace('="/static/', '="static/').replace('="/vendor/', '="vendor/')
+    if '="/static/' in html or '="/vendor/' in html or "plotly.min.js" not in html:
+        raise SystemExit("index.html asset paths could not be rewritten")
     (out / "index.html").write_text(html)
 
 
