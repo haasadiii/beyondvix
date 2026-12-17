@@ -17,6 +17,8 @@ __pycache__/
 .ruff_cache/
 build/
 dist/
+# Online demo build output (demo/build.py)
+_site/
 # Research material that could be extracted next to the repo: never commit
 Archives/
 Results/

@@ -20,6 +20,9 @@ the truth lies on that line.
 > Research and educational software. Not a validated production, trading or regulatory risk engine,
 > and not investment advice.
 
+**[Open the online demo](https://haasadiii.github.io/beyondvix/)**. It runs in the browser on synthetic data, with nothing to
+install. Default views are precomputed, and every other result is computed live by the same Python code, in WebAssembly.
+
 ![Information–model risk lab](docs/screenshots/lab.png)
 
 ## Features
@@ -227,6 +230,18 @@ with an exact information-vs-model-risk simulator; verified machine-precision re
 academic group study's archived results.*
 
 ## Demo
+
+The [online demo](https://haasadiii.github.io/beyondvix/) is the synthetic mode of this app as a static site, built by
+[`demo/build.py`](demo/build.py) and deployed by [`.github/workflows/pages.yml`](.github/workflows/pages.yml).
+It serves the unmodified interface and answers its API requests in the browser:
+
+- Default views (every period and market at default settings) are precomputed at build time by sending each request
+  through the real FastAPI app.
+- Every other request (date ranges, other model pairs, block length, bootstrap draws, rolling window, lab sliders,
+  CSV export) runs the same FastAPI app on [Pyodide](https://pyodide.org) (CPython compiled to WebAssembly) in a Web
+  Worker, with the wheel built from this checkout. The first visit downloads about 35 MB, which the browser then caches.
+- Browser and native results agree to floating-point rounding (relative differences below 1e-12, bootstrap included).
+- Research mode is not available online. The demo has no research data.
 
 See [`docs/PROFESSOR_DEMO.md`](docs/PROFESSOR_DEMO.md) for a five-minute walkthrough and
 [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md) for release gates.
